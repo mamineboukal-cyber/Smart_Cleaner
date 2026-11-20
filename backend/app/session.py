@@ -25,6 +25,7 @@ class Session:
     types: dict                      # effective types (inferred + user overrides)
     inferred_types: dict = field(default_factory=dict)
     repairs: dict = field(default_factory=dict)   # {column: cells repaired at upload} (Excel-swapped dates)
+    date_mixes: dict = field(default_factory=dict)   # {column: {format: count}} for columns with 2+ date formats
     mode: str | None = None
     target: str | None = None
     split: SplitResult | None = None

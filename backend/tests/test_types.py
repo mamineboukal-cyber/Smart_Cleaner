@@ -139,3 +139,33 @@ def test_excel_repair_needs_the_full_signature():
     for name, s in cases.items():
         _, repairs = repair_excel_swapped_dates(pd.DataFrame({"d": s}))
         assert repairs == {}, name
+
+
+def test_csv_exported_excel_swap_repaired():
+    """Saved as CSV, Excel's date cells become ISO text ("2025-01-07 00:00:00"): same damage, same repair."""
+    from app.types import repair_excel_swapped_dates, to_datetime
+    s = pd.Series([str(x) if not isinstance(x, str) else x for x in _excel_damaged_column()])
+    fixed, repairs = repair_excel_swapped_dates(pd.DataFrame({"date": s}))
+    assert repairs == {"date": 12}
+    assert to_datetime(fixed["date"]).tolist() == pd.date_range("2025-07-01", "2025-07-31").tolist()
+
+
+def test_genuine_iso_dates_are_not_swapped():
+    from app.types import repair_excel_swapped_dates
+    iso = [f"2025-07-{d:02d}" for d in range(1, 29)]   # days 13-28 present: real dates, not Excel's doing
+    _, repairs = repair_excel_swapped_dates(pd.DataFrame({"d": iso + ["29/07/2025", "30/07/2025"]}))
+    assert repairs == {}
+
+
+def test_date_formats_counts_each_family():
+    from app.types import date_formats
+    assert date_formats(_excel_damaged_column()) == {"cell": 12, "dmy": 19}
+    s = pd.Series(["2025-01-07 00:00:00"] * 3 + ["13/07/2025"] * 2 + ["n/a", None])
+    assert date_formats(s) == {"iso": 3, "dmy": 2, "other": 1}
+    assert date_formats(pd.Series(["01/13/2025", "02/14/2025"])) == {"mdy": 2}
+
+
+def test_date_formats_single_format_and_datetime_dtype():
+    from app.types import date_formats
+    assert date_formats(pd.Series(["2025-01-07", "2025-02-07"])) == {"iso": 2}
+    assert date_formats(pd.Series(pd.date_range("2025-01-01", periods=3))) == {}

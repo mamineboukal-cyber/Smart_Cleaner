@@ -402,11 +402,24 @@ MESSAGES: dict[str, str] = {
         "Class '{cls}' has only {count} row(s), so a stratified split is impossible; "
         "a plain random split was used instead."
     ),
-    "warning.excel_dates_repaired": (
-        "Column '{column}': {count} date cell(s) had day and month swapped by Excel, which read "
-        "day-first text (01/07/2025) as month-first (7 January). Its other values are dd/mm/yyyy "
-        "text with a day above 12, so the swap was undone (01/07/2025 is 1 July)."
+    "warning.mixed_date_formats": "Column '{column}' mixes date formats: {found}. {resolution}",
+    "warning.mixed_dates.repaired": (
+        "The {count} values already stored as dates are all at midnight with a day of 12 or less, while every other "
+        "value is dd/mm/yyyy text with a day above 12: Excel read day-first text (01/07/2025) as "
+        "month-first (7 January). Day and month were swapped back in those {count} values "
+        "(01/07/2025 is 1 July), then the whole column was read day-first."
     ),
+    "warning.mixed_dates.parsed": (
+        "Each value was read in its own format (yyyy-mm-dd as year-month-day, numeric dates as {order}); "
+        "values in no date format count as missing. No value was changed: check that this is right."
+    ),
+    "warning.mixed_dates.order.dmy": "day-first",
+    "warning.mixed_dates.order.mdy": "month-first",
+    "format.date.cell": "date cells",
+    "format.date.iso": "yyyy-mm-dd text",
+    "format.date.dmy": "dd/mm/yyyy text",
+    "format.date.mdy": "mm/dd/yyyy text",
+    "format.date.other": "values in no date format",
     # --- Errors ---
     "error.unreadable_file": "The file could not be read. Upload a CSV or Excel (.xlsx) file.",
     "error.unknown_sheet": "Sheet '{sheet}' does not exist in this workbook.",

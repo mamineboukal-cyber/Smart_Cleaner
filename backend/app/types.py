@@ -20,6 +20,36 @@ TIME_ONLY = re.compile(r"^\d{1,2}:\d{2}(:\d{2}(\.\d+)?)?(\s*[AaPp]\.?[Mm]\.?)?$"
 # "27/09/2025", "05.01.2025 14:30", "1-2-25": two 1-2 digit groups before the year.
 # ISO dates ("2025-01-05") start with the year and never match, so they are unaffected.
 NUMERIC_DATE = re.compile(r"^\s*(\d{1,2})[/.\-](\d{1,2})[/.\-]\d{2,4}\b")
+# "2025-01-07", "2025-01-07 00:00:00": year first. A CSV saved from Excel writes date cells this way.
+ISO_DATE = re.compile(r"^\s*\d{4}-\d{1,2}-\d{1,2}\b")
+ISO_MIDNIGHT = re.compile(r"^\s*\d{4}-\d{1,2}-\d{1,2}(\s+00:00(:00)?)?\s*$")
+
+
+def _is_date_cell(v) -> bool:
+    return isinstance(v, (datetime.date, pd.Timestamp))
+
+
+def date_formats(s: pd.Series) -> dict[str, int]:
+    """Count the non-null values of a text column by date format.
+
+    Families: "cell" (a real date cell, e.g. from Excel), "iso" (yyyy-mm-dd text),
+    "dmy" / "mdy" (dd/mm/yyyy text, the order from ``detect_dayfirst``) and
+    "other". Empty for a datetime64 column, which has a single format by construction.
+    Families with no value are left out, so more than one key means a mixed column."""
+    if not pd.api.types.is_object_dtype(s) and not pd.api.types.is_string_dtype(s):
+        return {}
+    values = s.dropna()
+    cells = values.map(_is_date_cell).astype(bool)
+    text = values[~cells].astype(str)
+    iso = text.str.match(ISO_DATE)
+    numeric = ~iso & text.str.match(NUMERIC_DATE)
+    counts = {
+        "cell": int(cells.sum()),
+        "iso": int(iso.sum()),
+        "dmy" if detect_dayfirst(text[numeric]) else "mdy": int(numeric.sum()),
+        "other": int((~iso & ~numeric).sum()),
+    }
+    return {k: v for k, v in counts.items() if v}
 
 
 def detect_dayfirst(s: pd.Series) -> bool:
@@ -45,18 +75,22 @@ def _excel_swapped_cells(s: pd.Series) -> pd.Series | None:
     7 January, but leaves "13/07/2025" as text (there is no month 13). The
     signature, all required: text cells are dd/mm/yyyy with a day > 12; real
     date cells exist, all at midnight with a day <= 12 (genuine dates over a
-    period would include days 13-31)."""
-    if not pd.api.types.is_object_dtype(s):
+    period would include days 13-31).
+
+    A CSV saved from that workbook writes the date cells as ISO text at
+    midnight ("2025-01-07 00:00:00"), so those count as date cells too."""
+    if not pd.api.types.is_object_dtype(s) and not pd.api.types.is_string_dtype(s):
         return None
     values = s.dropna()
-    is_date = values.map(lambda v: isinstance(v, datetime.datetime))
+    is_date = values.map(lambda v: _is_date_cell(v) or (isinstance(v, str) and bool(ISO_MIDNIGHT.match(v))))
+    is_date = is_date.astype(bool)
     text = values[~is_date].astype(str)
     parts = text.str.extract(NUMERIC_DATE).dropna()
     if not is_date.any() or parts.empty or len(parts) < len(text) * DATETIME_PARSE_MIN:
         return None
     if not (parts[0].astype(int) > 12).all():
         return None   # Excel could have converted these but didn't: not its doing
-    dates = pd.to_datetime(values[is_date])
+    dates = pd.to_datetime(values[is_date].astype(str), format="mixed")
     if not ((dates.dt.day <= 12) & (dates == dates.dt.normalize())).all():
         return None
     return is_date.reindex(s.index, fill_value=False)
@@ -71,7 +105,8 @@ def repair_excel_swapped_dates(df: pd.DataFrame) -> tuple[pd.DataFrame, dict[str
         if mask is None:
             continue
         out[col] = df[col].astype(object)
-        out.loc[mask, col] = df.loc[mask, col].map(lambda v: v.replace(month=v.day, day=v.month))
+        cells = pd.to_datetime(df.loc[mask, col].astype(str), format="mixed")
+        out.loc[mask, col] = cells.map(lambda v: v.replace(month=v.day, day=v.month))
         repairs[str(col)] = int(mask.sum())
     return out, repairs
 

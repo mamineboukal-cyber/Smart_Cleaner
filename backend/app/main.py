@@ -20,7 +20,7 @@ from app.profiling import chart_data, column_stats, correlation_matrix
 from app.report import build_report, build_zip
 from app.split import prepare_and_split
 from app.transforms import apply_all
-from app.types import apply_type_overrides, infer_types, repair_excel_swapped_dates
+from app.types import apply_type_overrides, date_formats, infer_types, repair_excel_swapped_dates
 
 COLUMN_TYPES = ("numeric", "categorical", "datetime")
 
@@ -72,6 +72,18 @@ def _dataset_summary(s: store.Session) -> dict:
     }
 
 
+def _mixed_dates_warning(s: store.Session, col: str) -> str:
+    """What formats were found in a date column, and how they were resolved."""
+    mix = s.date_mixes[col]
+    found = ", ".join(f"{n} {t(f'format.date.{fmt}')}" for fmt, n in mix.items())
+    if col in s.repairs:
+        resolution = t("warning.mixed_dates.repaired", count=s.repairs[col])
+    else:
+        order = "mdy" if "mdy" in mix else "dmy"
+        resolution = t("warning.mixed_dates.parsed", order=t(f"warning.mixed_dates.order.{order}"))
+    return t("warning.mixed_date_formats", column=col, found=found, resolution=resolution)
+
+
 @app.get("/labels")
 def labels() -> dict:
     return ui_labels()
@@ -89,11 +101,14 @@ async def upload(file: UploadFile = File(...), sheet: str | None = Form(None)) -
     if df.empty or df.shape[1] == 0:
         raise HTTPException(status_code=400, detail=t("error.empty_file"))
     # Parsing, like type inference: a per-cell format fix, not a statistic, so it runs before the split.
+    # Formats are counted on the file as uploaded, before the repair, to report what was found.
+    mixes = {c: f for c in df.columns if len(f := date_formats(df[c])) > 1}
     df, repairs = repair_excel_swapped_dates(df)
     types = infer_types(df)
     chosen_sheet = (sheet or sheets[0]) if sheets else None
     sid = store.create(store.Session(raw=df, filename=filename, sheet=chosen_sheet, sheets=sheets,
-                                     types=dict(types), inferred_types=types, repairs=repairs))
+                                     types=dict(types), inferred_types=types, repairs=repairs,
+                                     date_mixes=mixes))
     return {"session_id": sid, "filename": filename, "sheets": sheets, "sheet": chosen_sheet,
             "columns": list(df.columns), "types": types, "n_rows": len(df), "repairs": repairs}
 
@@ -112,7 +127,8 @@ def configure(req: ConfigureRequest) -> dict:
     s.mode, s.target = req.mode, target
     s.split = prepare_and_split(s.raw, req.mode, target)
     # Shown in the EDA banner and the report's Dataset sheet, with the split warnings.
-    s.split.warnings[:0] = [t("warning.excel_dates_repaired", column=col, count=n) for col, n in s.repairs.items()]
+    s.split.warnings[:0] = [_mixed_dates_warning(s, col) for col in s.date_mixes
+                            if s.types.get(col) == "datetime" or col in s.repairs]
     s.findings, s.stats = run_rules(s.split, s.types, target)
     s.result, s.choices = None, {}
     return _dataset_summary(s)

@@ -160,3 +160,55 @@ def test_excel_swapped_dates_repaired_and_flagged(c):
     chart = next(x for x in c.get("/eda", params={"session_id": up["session_id"]}).json()["columns"]
                  if x["name"] == "date")["chart"]
     assert chart["edges"][0] >= "2025-07-01" and chart["edges"][-1] <= "2025-10-01"   # July-September only
+
+
+def _excel_damage(rng, n):
+    """(true day, month) in Jul-Sep; days <= 12 became real dates with day and month swapped."""
+    import datetime as dt
+    true = [(int(rng.integers(1, 29)), int(rng.integers(7, 10))) for _ in range(n)]
+    return [dt.datetime(2025, day, month) if day <= 12 else f"{day:02d}/{month:02d}/2025" for day, month in true]
+
+
+def test_mixed_date_formats_in_csv_repaired_and_reported(c):
+    """The Excel damage saved as CSV: the swapped cells arrive as ISO text. The warning names
+    both formats with their counts, says how it was resolved, and reaches the report."""
+    import datetime as dt
+    rng = np.random.default_rng(1)
+    dates = _excel_damage(rng, 200)
+    n_cells = sum(isinstance(x, dt.datetime) for x in dates)
+    df = pd.DataFrame({"date": pd.Series(dates, dtype=object), "x": rng.normal(size=200),
+                       "y": rng.integers(0, 2, 200)})
+    up = c.post("/upload", files={"file": ("f.csv", df.to_csv(index=False).encode())}).json()
+    assert up["repairs"] == {"date": n_cells}
+    sid = up["session_id"]
+    conf = c.post("/configure", json={"session_id": sid, "mode": "supervised", "target": "y"}).json()
+    [w] = [w for w in conf["warnings"] if "'date'" in w]
+    assert f"{n_cells} yyyy-mm-dd" in w and f"{200 - n_cells} dd/mm/yyyy" in w   # what was found
+    assert "swapped back" in w                                                   # how it was resolved
+    chart = next(x for x in c.get("/eda", params={"session_id": sid}).json()["columns"]
+                 if x["name"] == "date")["chart"]
+    assert chart["edges"][0] >= "2025-07-01" and chart["edges"][-1] <= "2025-10-01"
+
+    c.post("/apply", json={"session_id": sid, "choices": {"date": {"datetime": "extract"}}})
+    z = zipfile.ZipFile(io.BytesIO(c.get("/export", params={"session_id": sid}).content))
+    dataset = pd.read_excel(io.BytesIO(z.read("report.xlsx")), sheet_name="Dataset")
+    assert "swapped back" in dataset.set_index("Item").loc["Warnings", "Value"]
+
+
+def test_mixed_date_formats_without_damage_still_reported(c):
+    """Genuine dates in two formats: nothing to repair, but the mix is reported."""
+    iso = [f"2025-07-{d:02d}" for d in range(1, 29)] * 3
+    text = [f"{d:02d}/08/2025" for d in range(1, 29)]
+    df = pd.DataFrame({"date": iso + text, "x": range(112)})
+    up = c.post("/upload", files={"file": ("f.csv", df.to_csv(index=False).encode())}).json()
+    assert up["repairs"] == {}
+    conf = c.post("/configure", json={"session_id": up["session_id"], "mode": "unsupervised"}).json()
+    [w] = [w for w in conf["warnings"] if "'date'" in w]
+    assert "84 yyyy-mm-dd" in w and "28 dd/mm/yyyy" in w and "its own format" in w
+
+
+def test_single_format_date_column_has_no_warning(c):
+    df = pd.DataFrame({"date": [f"2025-07-{d:02d}" for d in range(1, 29)], "x": range(28)})
+    up = c.post("/upload", files={"file": ("f.csv", df.to_csv(index=False).encode())}).json()
+    conf = c.post("/configure", json={"session_id": up["session_id"], "mode": "unsupervised"}).json()
+    assert conf["warnings"] == []
