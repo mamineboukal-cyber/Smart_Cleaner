@@ -220,3 +220,33 @@ def test_apply_reports_constant_outputs_dropped(c):
     c.post("/configure", json={"session_id": sid, "mode": "unsupervised"})
     r = c.post("/apply", json={"session_id": sid, "choices": {"date": {"datetime": "extract"}}}).json()
     assert r["constant_dropped"] == {"date_year": "date", "date_month": "date"}
+
+
+def test_configure_warns_on_unlearnable_target_and_export_still_works(c):
+    """Labels unrelated to the features. Large enough that the CV AUC of pure noise sits well
+    below 0.55 (with ~100 minority rows it can drift to ~0.59 by chance)."""
+    rng = np.random.default_rng(3)
+    n = 5000
+    df = pd.DataFrame({"a": rng.normal(size=n), "b": rng.choice(["x", "y"], n),
+                       "y": (rng.random(n) < 0.1).astype(int)})
+    sid = _upload(c, df.to_csv(index=False).encode())
+    conf = c.post("/configure", json={"session_id": sid, "mode": "supervised", "target": "y"})
+    assert conf.status_code == 200
+    body = conf.json()
+    assert body["baseline_auc"] < 0.55 and any("AUC" in w for w in body["warnings"])
+    c.post("/apply", json={"session_id": sid, "choices": {}})
+    export = c.get("/export", params={"session_id": sid})
+    assert export.status_code == 200                                  # a warning, not an error
+    z = zipfile.ZipFile(io.BytesIO(export.content))
+    dataset = pd.read_excel(io.BytesIO(z.read("report.xlsx")), sheet_name="Dataset").set_index("Item")["Value"]
+    assert float(dataset["Baseline ROC AUC (CV on train)"]) == body["baseline_auc"]
+    assert "AUC" in dataset["Warnings"]
+
+
+def test_unsupervised_has_no_baseline_row_value(c, mixed_df_csv_bytes):
+    sid = _upload(c, mixed_df_csv_bytes)
+    c.post("/configure", json={"session_id": sid, "mode": "unsupervised"})
+    c.post("/apply", json={"session_id": sid, "choices": {}})
+    z = zipfile.ZipFile(io.BytesIO(c.get("/export", params={"session_id": sid}).content))
+    dataset = pd.read_excel(io.BytesIO(z.read("report.xlsx")), sheet_name="Dataset").set_index("Item")["Value"]
+    assert dataset["Baseline ROC AUC (CV on train)"] == "-"

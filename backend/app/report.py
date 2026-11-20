@@ -72,6 +72,7 @@ def _dataset_sheet(meta: dict, split: SplitResult, findings: list[Finding], resu
         (t("report.dataset.rows_dropped"), result.rows_dropped_train),
         (t("report.dataset.constant_dropped"),
          ", ".join(t("report.constant_from", column=o, source=s) for o, s in result.constant_dropped.items()) or "-"),
+        (t("report.dataset.baseline_auc"), "-" if meta.get("baseline_auc") is None else meta["baseline_auc"]),
         (t("report.dataset.warnings"), "\n".join(split.warnings) or "-"),
     ]
     if imbalance is not None:

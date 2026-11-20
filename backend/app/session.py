@@ -33,6 +33,7 @@ class Session:
     stats: dict = field(default_factory=dict)
     result: ApplyResult | None = None
     choices: dict = field(default_factory=dict)
+    baseline_auc: float | None = None   # cross-validated on train (classification only)
 
 
 SESSIONS: dict[str, Session] = {}

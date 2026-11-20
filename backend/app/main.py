@@ -12,6 +12,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel
 
 from app import session as store
+from app.baseline import baseline_auc, learnability_warnings
 from app.engine import run_rules
 from app.i18n import t, ui_labels
 from app.io import read_table
@@ -69,6 +70,7 @@ def _dataset_summary(s: store.Session) -> dict:
         "n_duplicates": sp.n_duplicates,
         "n_target_missing": sp.n_target_missing,
         "warnings": sp.warnings,
+        "baseline_auc": s.baseline_auc,
     }
 
 
@@ -130,6 +132,9 @@ def configure(req: ConfigureRequest) -> dict:
     s.split.warnings[:0] = [_mixed_dates_warning(s, col) for col in s.date_mixes
                             if s.types.get(col) == "datetime" or col in s.repairs]
     s.findings, s.stats = run_rules(s.split, s.types, target)
+    # Learnability: cross-validated on train only; a warning, never an error.
+    s.baseline_auc = baseline_auc(s.split, s.types, target)
+    s.split.warnings += learnability_warnings(s.split, target, s.baseline_auc)
     s.result, s.choices = None, {}
     return _dataset_summary(s)
 
@@ -183,7 +188,8 @@ def export(session_id: str) -> Response:
     s = _configured(session_id)
     if s.result is None:
         raise HTTPException(status_code=409, detail=t("error.not_applied"))
-    meta = {"filename": s.filename, "mode": s.mode, "target": s.target, "sheet": s.sheet}
+    meta = {"filename": s.filename, "mode": s.mode, "target": s.target, "sheet": s.sheet,
+            "baseline_auc": s.baseline_auc}
     report = build_report(meta, s.split, s.stats, s.types, s.findings, s.result)
     return Response(
         content=build_zip(s.result, report),

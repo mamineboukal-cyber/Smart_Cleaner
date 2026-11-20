@@ -390,6 +390,7 @@ MESSAGES: dict[str, str] = {
     "report.dataset.rows_dropped": "Train rows dropped",
     "report.dataset.constant_dropped": "Constant columns dropped",
     "report.constant_from": "{column} (from {source})",
+    "report.dataset.baseline_auc": "Baseline ROC AUC (CV on train)",
     "report.dataset.warnings": "Warnings",
     "report.dataset.class_counts": "Class counts (train)",
     "report.dataset.class_ratio": "Smallest / largest class",
@@ -420,6 +421,17 @@ MESSAGES: dict[str, str] = {
     "warning.stratify_fallback": (
         "Class '{cls}' has only {count} row(s), so a stratified split is impossible; "
         "a plain random split was used instead."
+    ),
+    "warning.baseline_auc_low": (
+        "A quick baseline ({model}, cross-validated on the train split only) reaches a "
+        "ROC AUC of {auc} (threshold: {threshold}; 0.5 is random guessing). The features carry little "
+        "or no signal about '{target}': check the target and the data before training a model. "
+        "The export still works."
+    ),
+    "warning.test_minority_small": (
+        "The test split has only {count} row(s) of class '{cls}' (threshold: {threshold}). Test "
+        "metrics for that class will be very noisy: one row changes its recall by {step} points. "
+        "Prefer cross-validation, or collect more data."
     ),
     "warning.mixed_date_formats": "Column '{column}' mixes date formats: {found}. {resolution}",
     "warning.mixed_dates.repaired": (
