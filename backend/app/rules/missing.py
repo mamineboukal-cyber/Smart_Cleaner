@@ -3,13 +3,14 @@
 import pandas as pd
 
 from app.findings import (
-    CONSTANT_FILL, CONSTANT_MISSING, DROP_COLUMN, DROP_ROWS, MEAN, MEDIAN, MISSING, MODE, NONE,
-    Finding,
+    ADD_INDICATOR, CONSTANT_FILL, CONSTANT_MISSING, DROP_COLUMN, DROP_ROWS, MEAN, MEDIAN, MISSING,
+    MISSING_INDICATOR, MODE, NONE, Finding,
 )
 from app.i18n import t
 from app.rules.context import alternatives
 
 MISSING_DROP_PCT = 50   # > 50% missing -> drop the column
+INDICATOR_MIN_PCT = 1   # > 1% missing -> recommend a "was_missing" indicator column
 SKEW_THRESHOLD = 1      # |skew| > 1 -> median instead of mean
 
 NUMERIC_OPTIONS = (MEAN, MEDIAN, CONSTANT_FILL, DROP_ROWS, DROP_COLUMN, NONE)
@@ -45,3 +46,19 @@ def check_missing(s: pd.Series, ctx) -> Finding | None:
 
     return Finding(str(s.name), MISSING, stats, rec, reason, alternatives(*_ordered(rec, options)),
                    severity="warning" if rec == DROP_COLUMN else "info")
+
+
+def check_missing_indicator(s: pd.Series, ctx) -> Finding | None:
+    """A 0/1 "<column>_was_missing" column, alongside whatever imputation is chosen.
+
+    Imputed rows look like real ones (mean-filled then scaled, they are exactly 0),
+    so the model can't learn from missingness itself. Recommended above 1% missing;
+    offered below. No finding when nothing is missing or the column is dropped (> 50%)."""
+    pct = ctx.stats["missing_pct"]
+    if not pct or pct > MISSING_DROP_PCT:
+        return None
+    rec = ADD_INDICATOR if pct > INDICATOR_MIN_PCT else NONE
+    reason = t(f"reason.missing_indicator.{rec}", missing_pct=pct, threshold=INDICATOR_MIN_PCT,
+               indicator=f"{s.name}_was_missing")
+    return Finding(str(s.name), MISSING_INDICATOR, {"missing_pct": pct}, rec, reason,
+                   alternatives(*_ordered(rec, (ADD_INDICATOR, NONE))))

@@ -66,3 +66,15 @@ def test_letter_prefixed_id_column_is_id_like(mixed_df):
     findings, _ = _run(df)
     f = next(f for f in findings if f.column == "tx_id" and f.rule in ("id_like", "datetime"))
     assert (f.rule, f.recommendation) == ("id_like", "drop_column")
+
+
+def test_indicator_finding_follows_missing_and_skipped_for_dropped_columns(mixed_df):
+    df = mixed_df.copy()
+    df.loc[:30, "const_col"] = None       # constant (recommended for dropping) with missing values
+    split = prepare_and_split(df, "supervised", "target")
+    findings, _ = run_rules(split, infer_types(df), "target")
+    rules = {(f.column, f.rule) for f in findings}
+    assert ("num", "missing_indicator") in rules
+    assert ("const_col", "missing") in rules and ("const_col", "missing_indicator") not in rules
+    num_rules = [f.rule for f in findings if f.column == "num"]
+    assert num_rules.index("missing_indicator") == num_rules.index("missing") + 1

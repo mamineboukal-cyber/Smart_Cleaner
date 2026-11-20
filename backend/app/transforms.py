@@ -5,7 +5,8 @@ is learned in ``fit`` from the TRAIN column only, then reused unchanged in
 ``transform`` for train and test alike.
 
 Step order per column (spec §8):
-  1 drop  2 datetime  3 missing  4 outliers  5 skewness  6 encoding  7 scaling
+  1 drop  2 datetime  3 missing (+ optional was_missing indicator)  4 outliers  5 skewness
+  6 encoding  7 scaling
 Each step is fitted on the train values produced by the steps before it.
 """
 
@@ -16,7 +17,7 @@ import pandas as pd
 from sklearn.preprocessing import PowerTransformer
 
 from app.findings import (
-    CAP, CONSTANT, CONSTANT_FILL, ENCODING, FREQUENCY, MINMAX, ONEHOT, ORDINAL, ROBUST, SCALING, STANDARD, CONSTANT_MISSING, DATETIME, DROP_COLUMN, DROP_ROWS, EXTRACT, KEEP, LOG1P,
+    ADD_INDICATOR, CAP, CONSTANT, CONSTANT_FILL, ENCODING, MISSING_INDICATOR, FREQUENCY, MINMAX, ONEHOT, ORDINAL, ROBUST, SCALING, STANDARD, CONSTANT_MISSING, DATETIME, DROP_COLUMN, DROP_ROWS, EXTRACT, KEEP, LOG1P,
     MEAN, MEDIAN, MISSING, MODE, NONE, OUTLIERS, SKEWNESS, SQRT, YEO_JOHNSON,
 )
 from app.findings import Finding
@@ -61,6 +62,10 @@ class ColumnPipeline:
         """Options actually applied (for the report), in step order."""
         return dict(self._applied)
 
+    @property
+    def adds_indicator(self) -> bool:
+        return self.choices.get(MISSING_INDICATOR) == ADD_INDICATOR
+
     def fit(self, train: pd.DataFrame) -> "ColumnPipeline":
         self.params, self._applied = {}, {}
         if self.dropped:
@@ -68,10 +73,14 @@ class ColumnPipeline:
             return self
         if self.extracts_dates:
             self._fit_datetime(train[self.column])
+            if self.adds_indicator:
+                self._applied[MISSING_INDICATOR] = ADD_INDICATOR
             return self   # the parts are complete integers: later steps don't apply
         s = self._coerce(train[self.column])
         for rule, fit_step in ((MISSING, self._fit_missing), (OUTLIERS, self._fit_outliers),
                                (SKEWNESS, self._fit_skewness)):
+            if rule == OUTLIERS and self.adds_indicator:   # recorded in step order, after missing
+                self._applied[MISSING_INDICATOR] = ADD_INDICATOR
             if rule in self.choices and fit_step(s):
                 self._applied[rule] = self.choices[rule]
                 if rule == OUTLIERS and self.choices[rule] == DROP_ROWS:
@@ -88,9 +97,15 @@ class ColumnPipeline:
             return pd.DataFrame(index=df.index)
         s = df[self.column]
         if self.extracts_dates:
-            return self._transform_datetime(s)
-        s = self._pre(self._coerce(s))
-        return self._transform_post(s)
+            out = self._transform_datetime(s)
+            was_missing = to_datetime(s, dayfirst=self.params[DATETIME]["dayfirst"]).isna()
+        else:
+            s = self._coerce(s)
+            was_missing = s.isna()   # before imputation: the information it would erase
+            out = self._transform_post(self._pre(s))
+        if MISSING_INDICATOR in self._applied:
+            out[f"{self.column}_was_missing"] = was_missing.astype("int64")
+        return out
 
     def train_rows_to_drop(self, train: pd.DataFrame) -> pd.Index:
         """Train index labels removed by ``drop_rows`` (missing values or outliers)."""

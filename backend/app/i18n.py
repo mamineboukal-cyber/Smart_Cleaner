@@ -76,6 +76,7 @@ MESSAGES: dict[str, str] = {
     "ui.rule.free_text": "Free text",
     "ui.rule.datetime": "Date/time",
     "ui.rule.missing": "Missing values",
+    "ui.rule.missing_indicator": "Missing-value indicator",
     "ui.rule.outliers": "Outliers",
     "ui.rule.skewness": "Skewness",
     "ui.rule.encoding": "Encoding",
@@ -105,6 +106,7 @@ MESSAGES: dict[str, str] = {
     "ui.option.extract": "Extract date/time parts",
     "ui.option.remove": "Remove",
     "ui.option.class_weight_balanced": "class_weight=\"balanced\"",
+    "ui.option.add_indicator": "Add a was_missing column",
     "ui.stat.missing_pct": "Missing %",
     "ui.stat.n_unique": "Unique",
     "ui.stat.mean": "Mean",
@@ -237,6 +239,16 @@ MESSAGES: dict[str, str] = {
         "characters (threshold: > {min_length}). This looks like free text, which needs NLP rather "
         "than cleaning; it is not processed."
     ),
+    "reason.missing_indicator.add_indicator": (
+        "{missing_pct}% of values are missing (threshold: > {threshold}%). Imputation makes them look "
+        "like real values (a number filled with the mean then scaled becomes exactly 0; a category "
+        "filled with the mode becomes the most common one), so the model cannot tell them apart. "
+        "A 0/1 column '{indicator}' keeps that information."
+    ),
+    "reason.missing_indicator.none": (
+        "Only {missing_pct}% of values are missing (threshold: > {threshold}%): a '{indicator}' "
+        "column would be 0 in almost every row. Add it if missingness itself may be a signal."
+    ),
     "reason.datetime.extract": (
         "The column holds dates. A raw timestamp is not usable by most models, but its calendar "
         "parts (year, month, day, day of week) are."
@@ -333,6 +345,10 @@ MESSAGES: dict[str, str] = {
     "tradeoff.mode": "Fills gaps with the most frequent train value; can over-represent that value.",
     "tradeoff.constant": "Fills gaps with 0; simple, but 0 may be a misleading value.",
     "tradeoff.constant_missing": "Fills gaps with the category \"Missing\", so missingness becomes a signal.",
+    "tradeoff.add_indicator": (
+        "Adds a 0/1 column marking the rows that were missing, so the model can tell imputed "
+        "values from real ones; one more column."
+    ),
     "tradeoff.drop_rows": (
         "Removes the affected rows (missing value or outlier) from the train split only; test rows are kept "
         "(and still transformed) so the evaluation stays honest."

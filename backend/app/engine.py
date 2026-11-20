@@ -5,26 +5,28 @@ column gets an "analysis_failed" finding (default option "none") and the rest
 of the dataset is still analysed.
 
 A column recommended for dropping (constant, ID-like, free text, too many
-missing values, correlated...) gets no encoding or scaling finding: those steps
+missing values, correlated...) gets no encoding, scaling or missing-indicator finding: those steps
 would only matter for a column the recommendation removes anyway.
 """
 
 import pandas as pd
 
-from app.findings import ANALYSIS_FAILED, DROP_COLUMN, ENCODING, NONE, SCALING, Alternative, Finding
+from app.findings import (
+    ANALYSIS_FAILED, DROP_COLUMN, ENCODING, MISSING_INDICATOR, NONE, SCALING, Alternative, Finding,
+)
 from app.i18n import t
 from app.profiling import column_stats
 from app.rules.context import ColumnContext
 from app.rules.dataset import check_correlation, check_duplicates, check_imbalance
 from app.rules.distribution import check_outliers, check_skewness
 from app.rules.encoding import check_encoding, check_scaling
-from app.rules.missing import check_missing
+from app.rules.missing import check_missing, check_missing_indicator
 from app.rules.structural import check_constant, check_datetime, check_free_text, check_id_like
 from app.split import SplitResult
 
 # Spec §8 order. Names (not functions) so monkeypatching a check in tests works.
 COLUMN_RULE_ORDER = [
-    "constant", "id_like", "free_text", "datetime", "missing",
+    "constant", "id_like", "free_text", "datetime", "missing", "missing_indicator",
     "outliers", "skewness", "encoding", "scaling",
 ]
 
@@ -82,4 +84,4 @@ def run_rules(split: SplitResult, types: dict[str, str], target: str | None
 
 def _skip_post_steps_of_dropped(findings: list[Finding]) -> list[Finding]:
     dropped = {f.column for f in findings if f.column is not None and f.recommendation == DROP_COLUMN}
-    return [f for f in findings if not (f.column in dropped and f.rule in (ENCODING, SCALING))]
+    return [f for f in findings if not (f.column in dropped and f.rule in (ENCODING, SCALING, MISSING_INDICATOR))]

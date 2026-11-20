@@ -50,3 +50,31 @@ def test_categorical_gets_mode_with_missing_alternative():
 
 def test_drop_rows_tradeoff_says_train_only():
     assert "train" in t("tradeoff.drop_rows").lower()
+
+
+def _with_missing(n_missing, n=1000):
+    rng = np.random.default_rng(0)
+    return pd.Series(list(rng.normal(size=n - n_missing)) + [np.nan] * n_missing)
+
+
+def test_indicator_recommended_above_1_pct():
+    from app.rules.missing import check_missing_indicator
+    s = _with_missing(48)   # 4.8%, like 'montant'
+    f = check_missing_indicator(s, ctx_for(s, "numeric"))
+    assert f.rule == "missing_indicator" and f.recommendation == "add_indicator"
+    assert [a.option for a in f.alternatives] == ["add_indicator", "none"]
+    assert "4.8" in f.reason and "_was_missing" in f.reason
+
+
+def test_indicator_offered_but_not_recommended_up_to_1_pct():
+    from app.rules.missing import check_missing_indicator
+    s = _with_missing(5)    # 0.5%
+    f = check_missing_indicator(s, ctx_for(s, "categorical"))
+    assert f.recommendation == "none"
+    assert [a.option for a in f.alternatives] == ["none", "add_indicator"]
+
+
+def test_no_indicator_without_missing_or_when_column_dropped():
+    from app.rules.missing import check_missing_indicator
+    for s in (_with_missing(0), _with_missing(600)):   # 0% and 60% (> 50%: the column is dropped)
+        assert check_missing_indicator(s, ctx_for(s, "numeric")) is None

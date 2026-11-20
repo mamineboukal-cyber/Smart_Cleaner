@@ -182,3 +182,31 @@ def test_datetime_order_fitted_on_train_reused_on_test():
     assert p.params["datetime"]["dayfirst"] is True
     out = p.transform(test, False)
     assert out.loc[0, ["d_month", "d_day"]].tolist() == [1, 5]          # 5 January, not 1 May
+
+
+def test_indicator_marks_imputed_rows_in_train_and_test():
+    """Mean-filled then scaled, a missing row is exactly 0 like any average row; the indicator tells them apart."""
+    choices = {"missing": "mean", "missing_indicator": "add_indicator", "scaling": "standard"}
+    p = ColumnPipeline("x", "numeric", choices).fit(TRAIN)
+    tr, te = p.transform(TRAIN, True), p.transform(TEST, False)
+    assert list(tr.columns) == ["x", "x_was_missing"]
+    assert tr["x_was_missing"].tolist() == [0, 0, 0, 1] and te["x_was_missing"].tolist() == [0, 0, 1]
+    assert tr["x"].iloc[3] == 0.0 and tr["x"].iloc[1] == 0.0   # the ambiguity the indicator resolves
+    assert p.applied() == {"missing": "mean", "missing_indicator": "add_indicator", "scaling": "standard"}
+
+
+def test_no_indicator_unless_chosen():
+    p = ColumnPipeline("x", "numeric", {"missing": "mean", "missing_indicator": "none"}).fit(TRAIN)
+    assert list(p.transform(TEST, False).columns) == ["x"]
+
+
+def test_indicator_for_extracted_dates_counts_unparseable_as_missing():
+    train = pd.DataFrame({"d": ["2025-01-05", None, "not a date", "2025-03-01"]})
+    p = ColumnPipeline("d", "datetime", {"datetime": "extract", "missing_indicator": "add_indicator"}).fit(train)
+    assert p.transform(train, True)["d_was_missing"].tolist() == [0, 1, 1, 0]
+
+
+def test_indicator_for_categorical():
+    train = pd.DataFrame({"c": ["a", None, "b"]})
+    p = ColumnPipeline("c", "categorical", {"missing": "mode", "missing_indicator": "add_indicator"}).fit(train)
+    assert p.transform(train, True)["c_was_missing"].tolist() == [0, 1, 0]

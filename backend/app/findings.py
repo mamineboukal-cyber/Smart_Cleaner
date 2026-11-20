@@ -18,6 +18,7 @@ ID_LIKE = "id_like"
 FREE_TEXT = "free_text"
 DATETIME = "datetime"
 MISSING = "missing"
+MISSING_INDICATOR = "missing_indicator"
 OUTLIERS = "outliers"
 SKEWNESS = "skewness"
 ENCODING = "encoding"
@@ -49,6 +50,7 @@ ROBUST = "robust"
 EXTRACT = "extract"
 REMOVE = "remove"
 CLASS_WEIGHT_BALANCED = "class_weight_balanced"
+ADD_INDICATOR = "add_indicator"
 
 
 @dataclass
