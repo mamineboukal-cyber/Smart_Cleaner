@@ -70,6 +70,8 @@ def _dataset_sheet(meta: dict, split: SplitResult, findings: list[Finding], resu
         (t("report.dataset.train_size"), len(result.train)),
         (t("report.dataset.test_size"), len(result.test)),
         (t("report.dataset.rows_dropped"), result.rows_dropped_train),
+        (t("report.dataset.constant_dropped"),
+         ", ".join(t("report.constant_from", column=o, source=s) for o, s in result.constant_dropped.items()) or "-"),
         (t("report.dataset.warnings"), "\n".join(split.warnings) or "-"),
     ]
     if imbalance is not None:
@@ -89,6 +91,10 @@ def _features_sheet(stats: dict[str, dict], types: dict[str, str], findings: lis
         fs = by_col.get(col, [])
         applied = result.applied.get(col, {})
         recommended = {f.rule: f.recommendation for f in fs if f.rule != ANALYSIS_FAILED}
+        applied_lines = [f"{r}: {o}" for r, o in applied.items()]
+        constant = [o for o, src in result.constant_dropped.items() if src == col]
+        if constant:   # not in ``applied``: it is not a choice, so it must not change the match status
+            applied_lines.append(t("report.features.constant_dropped", columns=", ".join(constant)))
         st = stats[col]
         record = {"column": col, "type": types.get(col)}
         record.update({k: st.get(k) for k in STAT_KEYS})
@@ -96,7 +102,7 @@ def _features_sheet(stats: dict[str, dict], types: dict[str, str], findings: lis
             "anomalies": "; ".join(f.rule for f in fs),
             "recommendations": "\n".join(f"{f.rule}: {f.recommendation} — {f.reason}" for f in fs),
             "alternatives": "\n".join(f"{f.rule}: {', '.join(a.option for a in f.alternatives)}" for f in fs),
-            "applied": "\n".join(f"{r}: {o}" for r, o in applied.items()) or NONE,
+            "applied": "\n".join(applied_lines) or NONE,
             "match": match_status(recommended, applied),
         })
         records.append(record)

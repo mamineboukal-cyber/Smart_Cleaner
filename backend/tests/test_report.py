@@ -81,3 +81,27 @@ def test_zip_contains_three_files(applied):
     assert sorted(z.namelist()) == ["report.xlsx", "test.csv", "train.csv"]
     train = pd.read_csv(z.open("train.csv"))
     assert len(train) == len(applied["result"].train)
+
+
+def _report_for(df, types, choices):
+    split = prepare_and_split(df, "unsupervised", None)
+    findings, stats = run_rules(split, types, None)
+    result = apply_all(split, types, choices, None)
+    meta = {"filename": "d.csv", "mode": "unsupervised", "target": None, "sheet": None}
+    return openpyxl.load_workbook(io.BytesIO(build_report(meta, split, stats, types, findings, result)))
+
+
+def test_report_lists_constant_outputs_dropped():
+    rng = np.random.default_rng(0)
+    dates = pd.Timestamp("2025-01-01") + pd.to_timedelta(rng.integers(0, 365, 200), unit="D")
+    df = pd.DataFrame({"date": dates.strftime("%Y-%m-%d"), "x": rng.normal(size=200)})
+    wb = _report_for(df, {"date": "datetime", "x": "numeric"}, {"date": {"datetime": "extract"}})
+    rows = dict(wb["Dataset"].iter_rows(values_only=True))
+    assert rows["Constant columns dropped"] == "date_year (from date)"
+    applied = _features(wb)["date"]["Applied"]
+    assert "datetime: extract" in applied and "date_year" in applied
+
+
+def test_report_constant_outputs_row_is_dash_when_none(applied):
+    rows = dict(applied["wb"]["Dataset"].iter_rows(values_only=True))
+    assert rows["Constant columns dropped"] == "-"

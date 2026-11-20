@@ -40,3 +40,38 @@ def test_apply_all_records_scaling_finding_after_cap():
     assert r.scaling_findings["x"].recommendation == "standard"
     r2 = apply_all(split, {"x": "numeric"}, {}, None)
     assert r2.scaling_findings["x"].recommendation == "robust"
+
+
+def _dated_df(n=200):
+    """Dates spread over 2025 only: after extraction, date_year is the same in every row."""
+    rng = np.random.default_rng(0)
+    dates = pd.Timestamp("2025-01-01") + pd.to_timedelta(rng.integers(0, 365, n), unit="D")
+    return pd.DataFrame({"date": dates.strftime("%Y-%m-%d"), "x": rng.normal(size=n)})
+
+
+def test_constant_output_columns_dropped_after_extraction():
+    df = _dated_df()
+    split = prepare_and_split(df, "unsupervised", None)
+    r = apply_all(split, {"date": "datetime", "x": "numeric"}, {"date": {"datetime": "extract"}}, None)
+    assert "date_year" not in r.train and "date_year" not in r.test
+    assert {"date_month", "date_day", "date_dayofweek", "x"} <= set(r.train.columns)
+    assert list(r.train.columns) == list(r.test.columns)
+    assert r.constant_dropped == {"date_year": "date"}
+    assert r.applied["date"] == {"datetime": "extract"}   # the extraction itself is still recorded
+
+
+def test_constant_output_decided_on_train_only():
+    """Constant in train, varying in test: dropped from both (test never decides anything)."""
+    from app.split import SplitResult
+    train = pd.DataFrame({"c": [1.0] * 10, "x": np.arange(10.0)})
+    test = pd.DataFrame({"c": [1.0, 2.0, 3.0], "x": [1.0, 2.0, 3.0]}, index=[10, 11, 12])
+    split = SplitResult(train, test, None, False, 13, 0, 0)
+    r = apply_all(split, {"c": "numeric", "x": "numeric"}, {}, None)
+    assert "c" not in r.train and "c" not in r.test and r.constant_dropped == {"c": "c"}
+
+
+def test_constant_column_kept_when_user_chose_keep():
+    df = pd.DataFrame({"c": ["a"] * 50, "x": np.arange(50.0)})
+    split = prepare_and_split(df, "unsupervised", None)
+    r = apply_all(split, {"c": "categorical", "x": "numeric"}, {"c": {"constant": "keep"}}, None)
+    assert "c" in r.train and r.constant_dropped == {}

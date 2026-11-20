@@ -16,7 +16,7 @@ import pandas as pd
 from sklearn.preprocessing import PowerTransformer
 
 from app.findings import (
-    CAP, CONSTANT_FILL, ENCODING, FREQUENCY, MINMAX, ONEHOT, ORDINAL, ROBUST, SCALING, STANDARD, CONSTANT_MISSING, DATETIME, DROP_COLUMN, DROP_ROWS, EXTRACT, KEEP, LOG1P,
+    CAP, CONSTANT, CONSTANT_FILL, ENCODING, FREQUENCY, MINMAX, ONEHOT, ORDINAL, ROBUST, SCALING, STANDARD, CONSTANT_MISSING, DATETIME, DROP_COLUMN, DROP_ROWS, EXTRACT, KEEP, LOG1P,
     MEAN, MEDIAN, MISSING, MODE, NONE, OUTLIERS, SKEWNESS, SQRT, YEO_JOHNSON,
 )
 from app.findings import Finding
@@ -270,6 +270,21 @@ class ApplyResult:
     applied: dict[str, dict[str, str]]           # column -> {rule: option actually applied}
     scaling_findings: dict[str, Finding] = field(default_factory=dict)
     rows_dropped_train: int = 0
+    constant_dropped: dict[str, str] = field(default_factory=dict)   # output column -> source column
+
+
+def constant_outputs(train_parts: dict[str, pd.DataFrame], choices: dict[str, dict[str, str]]) -> dict[str, str]:
+    """Output columns with at most one distinct value on train (e.g. ``date_year`` when every
+    date is in 2025), mapped to their source column. Zero variance carries no information
+    for a model. Decided on train only. A source column the user explicitly kept despite
+    the constant rule is respected."""
+    return {
+        out: src
+        for src, frame in train_parts.items()
+        if choices.get(src, {}).get(CONSTANT) != KEEP
+        for out in frame.columns
+        if frame[out].nunique(dropna=False) <= 1
+    }
 
 
 def apply_all(split: SplitResult, types: dict[str, str], choices: dict[str, dict[str, str]],
@@ -283,12 +298,18 @@ def apply_all(split: SplitResult, types: dict[str, str], choices: dict[str, dict
         to_drop = to_drop.union(p.train_rows_to_drop(split.train))
     train = split.train.drop(index=to_drop)
 
-    def build(df: pd.DataFrame, is_train: bool) -> pd.DataFrame:
-        parts = [p.transform(df, is_train) for p in pipelines.values()]
-        out = pd.concat(parts, axis=1) if parts else pd.DataFrame(index=df.index)
+    def parts(df: pd.DataFrame, is_train: bool) -> dict[str, pd.DataFrame]:
+        return {c: p.transform(df, is_train) for c, p in pipelines.items()}
+
+    def build(frames: dict[str, pd.DataFrame], df: pd.DataFrame) -> pd.DataFrame:
+        out = pd.concat(frames.values(), axis=1) if frames else pd.DataFrame(index=df.index)
+        out = out.drop(columns=list(constant))
         if target is not None:
             out[target] = df[target]
         return out
+
+    train_parts = parts(train, True)
+    constant = constant_outputs(train_parts, choices)
 
     scaling_findings = {}
     for c, p in pipelines.items():
@@ -300,9 +321,10 @@ def apply_all(split: SplitResult, types: dict[str, str], choices: dict[str, dict
             scaling_findings[c] = check_scaling(s, ctx)
 
     return ApplyResult(
-        train=build(train, True),
-        test=build(split.test, False),
+        train=build(train_parts, train),
+        test=build(parts(split.test, False), split.test),
         applied={c: p.applied() for c, p in pipelines.items()},
         scaling_findings=scaling_findings,
         rows_dropped_train=len(to_drop),
+        constant_dropped=constant,
     )

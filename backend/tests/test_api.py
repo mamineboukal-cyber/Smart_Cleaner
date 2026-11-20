@@ -212,3 +212,11 @@ def test_single_format_date_column_has_no_warning(c):
     up = c.post("/upload", files={"file": ("f.csv", df.to_csv(index=False).encode())}).json()
     conf = c.post("/configure", json={"session_id": up["session_id"], "mode": "unsupervised"}).json()
     assert conf["warnings"] == []
+
+
+def test_apply_reports_constant_outputs_dropped(c):
+    df = pd.DataFrame({"date": [f"2025-07-{d:02d}" for d in range(1, 29)], "x": range(28)})
+    sid = _upload(c, df.to_csv(index=False).encode())
+    c.post("/configure", json={"session_id": sid, "mode": "unsupervised"})
+    r = c.post("/apply", json={"session_id": sid, "choices": {"date": {"datetime": "extract"}}}).json()
+    assert r["constant_dropped"] == {"date_year": "date", "date_month": "date"}
