@@ -28,7 +28,9 @@ npm install
 
 ## Running
 
-Start both, then open http://localhost:5173.
+On Windows, double-click `start.bat` (or run it from a terminal). On the first run it creates the backend virtual environment and installs the frontend packages. It then starts the backend and the frontend, each in its own window, and opens http://localhost:5173 once the backend answers. To stop the app, close the two server windows.
+
+To start them by hand, run both, then open http://localhost:5173.
 
 ```bash
 # backend, from backend/ (API docs at http://localhost:8000/docs)
