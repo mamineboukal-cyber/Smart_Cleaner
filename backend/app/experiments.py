@@ -21,6 +21,17 @@ LOCK = Lock()
 
 
 def estimator(name, cls, req):
+    if name == "svm":
+        from sklearn.svm import SVC, SVR
+        return SVC(random_state=42) if cls else SVR()
+    if name == "bayes" and cls:
+        from sklearn.naive_bayes import GaussianNB
+        return GaussianNB()
+    if name in ("gradient", "ada", "extra"):
+        from sklearn import ensemble
+        family = {"gradient": "GradientBoosting", "ada": "AdaBoost", "extra": "ExtraTrees"}[name]
+        constructor = getattr(ensemble, family + ("Classifier" if cls else "Regressor"))
+        return constructor(random_state=42)
     if name == "linear" and not cls:
         return LinearRegression()
     if name == "logistic" and cls:

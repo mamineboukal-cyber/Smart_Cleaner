@@ -46,6 +46,28 @@ def rank(frame, y, fit, orders, categorical):
     return sorted(scores, key=scores.get, reverse=True), scores, blocks
 
 
+def cleaned_rank(result, target, task):
+    """Group encoded outputs by source. Only fitted training rows determine scores."""
+    from app.features import matrix
+    train = matrix(result.train.drop(columns=target))
+    combined = pd.concat([train, result.test[train.columns]], ignore_index=True)
+    values = matrix(combined)
+    y = result.train[target]
+    response = (pd.get_dummies(y.astype(str)).to_numpy(dtype=float) if task == "classification"
+                else y.to_numpy(dtype=float)[:, None])
+    centered = response - response.mean(axis=0)
+    x = train.to_numpy() - train.to_numpy().mean(axis=0)
+    denom = np.outer(np.linalg.norm(x, axis=0), np.linalg.norm(centered, axis=0))
+    corr = np.max(np.abs(x.T @ centered) / np.where(denom, denom, 1), axis=1)
+    scores, groups = {}, {}
+    for col, score in zip(train, corr):
+        source = result.sources[col]
+        groups.setdefault(source, []).append(col)
+        scores[source] = max(scores.get(source, 0.0), float(score))
+    return sorted(scores, key=scores.get, reverse=True), scores, {
+        name: values[cols].to_numpy() for name, cols in groups.items()}
+
+
 def model_inputs(blocks, names, fit, val, model):
     x = np.hstack([blocks[c] for c in names])
     a, b = x[fit], x[val]
@@ -83,8 +105,8 @@ def export_inputs(split, target, recipe):
                        sources=sources)
 
 
-def run(train, target, positive=None, folds=5, orders=None, categorical=(), task="classification"):
-    frame = train.drop(columns=[target, "transaction_id", "client_id"], errors="ignore")
+def run(train, target, positive=None, folds=5, orders=None, categorical=(), task="classification", prepare=None):
+    frame = train.drop(columns=[target] if prepare else [target, "transaction_id", "client_id"], errors="ignore")
     if frame.shape[1] < 3:
         raise ValueError("Keep at least three predictors.")
     regression = task == "regression"
@@ -118,28 +140,46 @@ def run(train, target, positive=None, folds=5, orders=None, categorical=(), task
                   "Decision Tree": DecisionTreeClassifier(class_weight="balanced", random_state=SEED)}
         metric = "F2" if binary else "Macro F2"
     response = y if regression or binary else np.eye(len(classes))[y]
+    if prepare:
+        final_names, final_scores = cleaned_rank(prepare(train, train.iloc[:0]), target, task)[:2]
+        frame = frame[final_names]
+        if len(final_names) < 3:
+            raise ValueError("Keep at least three predictors after cleaning.")
     rows = [dict(k=k, scores={m: [] for m in models},
                  matrices={} if regression else {m: np.zeros((len(classes), len(classes)), dtype=int) for m in models})
             for k in range(frame.shape[1], 2, -1)]
     rankings = []
     with threadpool_limits(limits=1):
         for fit, val in cv.split(frame, y):
-            names, _, blocks = rank(frame, response, fit, orders or {}, categorical)
+            train_y, val_y = y[fit], y[val]
+            if prepare:
+                result = prepare(train.iloc[fit], train.iloc[val])
+                names, _, blocks = cleaned_rank(result, target, task)
+                train_y = y[train.index.get_indexer(result.train.index)]
+                if not regression and len(np.unique(train_y)) != len(classes):
+                    raise ValueError("A class disappeared after cleaning. Change row removal settings.")
+                fit = np.arange(len(train_y))
+                val = np.arange(len(train_y), len(train_y) + len(val_y))
+            else:
+                names, _, blocks = rank(frame, response, fit, orders or {}, categorical)
             rankings.append(names)
             for row in rows:
                 for name, model in models.items():
                     a, b = model_inputs(blocks, names[:row["k"]], fit, val, name)
                     if name == "KNN":
                         model.set_params(n_neighbors=min(5, len(fit)))
-                    pred = model.fit(a, y[fit]).predict(b)
+                    pred = model.fit(a, train_y).predict(b)
                     if regression:
-                        value = np.sqrt(mean_squared_error(y[val], pred))
+                        value = np.sqrt(mean_squared_error(val_y, pred))
                     else:
-                        value = fbeta_score(y[val], pred, beta=2, average="binary" if binary else "macro", zero_division=0)
-                        row["matrices"][name] += confusion_matrix(y[val], pred, labels=np.arange(len(classes)))
+                        value = fbeta_score(val_y, pred, beta=2, average="binary" if binary else "macro", zero_division=0)
+                        row["matrices"][name] += confusion_matrix(val_y, pred, labels=np.arange(len(classes)))
                     row["scores"][name].append(float(value))
 
-    names, corr, _ = rank(frame, response, np.arange(len(y)), orders or {}, categorical)
+    if prepare:
+        names, corr = final_names, final_scores
+    else:
+        names, corr, _ = rank(frame, response, np.arange(len(y)), orders or {}, categorical)
     split_name = "shuffled" if regression else "stratified"
     label = f" | positive {positive}" if binary else ""
     lines = [f"Target {target}{label} | {len(y)} training rows | {count} {split_name} folds | seed {SEED}",

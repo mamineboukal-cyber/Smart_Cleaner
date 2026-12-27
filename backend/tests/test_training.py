@@ -48,6 +48,81 @@ def test_train_reload_and_predict(client, task, model):
     assert client.post("/predict", json=query).status_code == 400
 
 
+@pytest.mark.parametrize("task", ["classification", "regression"])
+def test_expanded_algorithms(client, task):
+    data = setup(client, task)
+    names = ["xgb", "svm", "gradient", "ada", "extra"]
+    if task == "classification":
+        names.append("bayes")
+    response = client.post("/train", json=dict(**data, models=names, trees=4, tune=False))
+    assert response.status_code == 200, response.text
+    info = response.json()
+    assert {r["model"] for r in info["trials"]} == set(names)
+    for row in info["trials"]:
+        diag = row["evaluation"]
+        if task == "classification":
+            assert sum(map(sum, diag["matrix"])) == 64
+            assert diag["curves"][0]["label"] == "1"
+            assert 0 <= diag["metrics"]["ROC AUC"] <= 1
+        else:
+            assert set(diag["metrics"]) == {"R²", "MAE"}
+    assert client.post("/predict", json=dict(model_id=info["id"], rows=[dict(x=4, z=1, city="A")])).is_success
+
+
+def test_pearson_uses_cleaned_columns_and_formulas(client, monkeypatch):
+    monkeypatch.setattr(tracking, "save_pearson", lambda *args: "test")
+    data = setup(client, "classification")
+    data["choices"]["city"] = {"encoding": "drop_column"}
+    result = client.post("/pearson", json=data)
+    assert result.is_success, result.text
+    assert set(result.json()["stability"]) == {"x", "z", "ratio"}
+    request = dict(**data, method="pearson", k=3)
+    assert len(client.post("/selection", json=request).json()) == 3
+    info = client.post("/train", json=dict(**request, models=["tree"])).json()
+    assert set(info["columns"]) == {"x", "z", "ratio"}
+    export = client.post("/apply", json=request)
+    assert export.json()["n_columns_out"] == 3
+    assert client.get("/export", params={"session_id": data["session_id"]}).is_success
+
+
+def test_fraud_workflow_all_classifiers(client, monkeypatch):
+    import io
+    import zipfile
+    import numpy as np
+
+    monkeypatch.setattr(tracking, "save_pearson", lambda *args: "test")
+    rng = np.random.default_rng(42)
+    frame = pd.DataFrame(dict(amount=rng.normal(100, 25, 200), prior=rng.normal(80, 15, 200),
+                              channel=["web", "store"] * 100, fraud=["yes"] * 20 + ["no"] * 180))
+    frame.loc[:19, "amount"] += 60
+    frame.loc[::11, "prior"] = np.nan
+    sid = client.post("/upload", files={"file": ("fraud.csv", frame.to_csv(index=False))}).json()["session_id"]
+    cfg = client.post("/configure", json=dict(session_id=sid, mode="supervised", target="fraud")).json()
+    req = dict(session_id=sid, revision=cfg["revision"], choices={
+        "channel": {"encoding": "onehot"}, "prior": {"missing": "median"}})
+    assert client.post("/apply", json=req).json()["n_train"] == 160
+    req.update(positive="yes", folds=3)
+    search = client.post("/pearson", json=req).json()
+    req.update(method="pearson", k=len(search["best"][search["winner"]]["features"]))
+    assert len(client.post("/selection", json=req).json()) == 3
+    models = ["logistic", "tree", "forest", "knn", "extra", "xgb", "svm", "gradient", "ada", "bayes"]
+    response = client.post("/train", json=dict(**req, models=models, balancing="smotenc", trees=5, depth=3))
+    assert response.is_success, response.text
+    saved = response.json()
+    assert saved["synthetic_rows"] == 128
+    assert len(saved["trials"]) == 20
+    assert all(sum(map(sum, row["evaluation"]["matrix"])) == 160 for row in saved["trials"])
+    prediction = client.post("/predict", json=dict(model_id=saved["id"],
+                             rows=[dict(amount=120, prior=110, channel="web")])).json()
+    assert prediction["classes"] == ["no", "yes"]
+    token = client.post("/apply", json=req).json()["download"]
+    archive = client.get("/export", params=dict(session_id=sid, token=token))
+    with zipfile.ZipFile(io.BytesIO(archive.content)) as files:
+        for filename, count in [("train.csv", 160), ("test.csv", 40)]:
+            out = pd.read_csv(files.open(filename))
+            assert len(out) == count and not out.isna().any().any()
+
+
 def test_regression_rejects_balancing(client):
     request = dict(**setup(client, "regression"), models=["tree"], balancing="smote")
     response = client.post("/train", json=request)

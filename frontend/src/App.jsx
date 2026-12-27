@@ -11,8 +11,8 @@ import "./workspace.css";
 import "./prediction.css";
 import { getHistory, listModels } from "./api.js";
 import { mergeRuns, summaryFor } from "./insights.js";
-import ScienceTab from "./tabs/ScienceTab.jsx";
-import TrainingTab from "./tabs/TrainingTab.jsx";
+import ScienceTab, { OrderingPanel } from "./tabs/ScienceTab.jsx";
+import TrainingTab, { SavedModels } from "./tabs/TrainingTab.jsx";
 import ExportTab from "./tabs/ExportTab.jsx";
 import ImportTab from "./tabs/ImportTab.jsx";
 const EdaTab = lazy(() => import("./tabs/EdaTab.jsx"));
@@ -23,7 +23,8 @@ const PreprocessingTab = lazy(() => import("./tabs/PreprocessingTab.jsx"));
 const BOOT_NETWORK_ERROR = "The server could not be reached. Start the backend on port 8000, then try again.";
 const BOOT_RETRY = "Retry";
 
-const EMPTY = { sessionId: null, upload: null, config: null, eda: null, findings: [], choices: {},
+const PLAN = { method:"all", k:3, derived:[] };
+const EMPTY = { plan:PLAN, cleaned:null, sessionId: null, upload: null, config: null, eda: null, findings: [], choices: {},
                 scaling: {}, applied: null };
 
 export default function App() {
@@ -68,6 +69,7 @@ function Workspace() {
     window.dispatchEvent(new Event("sc-theme"));
   }, [dark]);
   const [tab, setTab] = useState("import");
+  const [selected, setSelected] = useState("");
   const [guide, setGuide] = useState(null);
   // Tabs stay mounted once visited (so their local state survives switching);
   // a new analysis clears the list so the later tabs start fresh.
@@ -110,18 +112,18 @@ function Workspace() {
   }, []);
 
   const onAnalysed = useCallback(({ config, eda, findings }) => {
-    setState((s) => ({ ...s, config, eda, runs: [], findings, choices: defaultChoices(findings), scaling: {}, applied: null, subset: null }));
+    setState((s) => ({ ...s, config, eda, runs: [], findings, choices: defaultChoices(findings), scaling: {}, applied: null, cleaned: null, plan:PLAN }));
     setVisited(new Set(["import"]));
     selectTab("eda");
   }, [selectTab]);
 
   // Changing a choice invalidates the last /apply, so the download can't be stale.
   const onChoice = useCallback((column, rule, option) => {
-    setState((s) => ({ ...s, choices: setChoice(s.choices, column, rule, option), applied: null, subset: null }));
+    setState((s) => ({ ...s, choices: setChoice(s.choices, column, rule, option), applied: null, cleaned: null, plan:PLAN }));
   }, []);
 
   const onReset = useCallback(() => {
-    setState((s) => ({ ...s, choices: defaultChoices(s.findings), scaling: {}, applied: null, subset: null }));
+    setState((s) => ({ ...s, choices: defaultChoices(s.findings), scaling: {}, applied: null, cleaned: null, plan:PLAN }));
   }, []);
 
   // Scaling runs last, so /preview and /apply recompute its recommendation on each
@@ -129,14 +131,19 @@ function Workspace() {
   const onScaling = useCallback((column, finding) => {
     setState((s) => {
       const { choices, changed } = followScaling(withScaling(s.findings, s.scaling), s.choices, { [column]: finding });
-      return { ...s, scaling: { ...s.scaling, [column]: finding }, choices, applied: changed ? null : s.applied };
+      return { ...s, scaling: { ...s.scaling, [column]: finding }, choices, applied: changed ? null : s.applied, cleaned:changed ? null : s.cleaned, plan:changed ? PLAN : s.plan };
     });
   }, []);
 
   // /apply result, plus the choices it was run with (they may follow recomputed scaling).
-  const onApplied = useCallback((applied, choices) => {
-    setState((s) => ({ ...s, applied, choices, scaling: { ...s.scaling, ...applied.scaling } }));
-  }, []);
+  function onApplied(applied, choices, clean=false) {
+    setState(s => {
+      if (s.config !== config || s.choices !== state.choices || s.plan !== state.plan) return s;
+      const pending = clean && (s.plan.method !== "all" || s.plan.derived.length > 0);
+      return { ...s, applied:pending ? null : applied, choices, cleaned:clean ? applied : s.cleaned,
+        scaling:{ ...s.scaling, ...applied.scaling } };
+    });
+  }
 
   const findings = useMemo(() => withScaling(state.findings, state.scaling), [state.findings, state.scaling]);
 
@@ -146,12 +153,14 @@ function Workspace() {
     { id: "eda", label: t("ui.tab.eda"), locked: !configured,
       status: configured ? t("ui.step.split", { train: fmtInt(state.config.n_train), test: fmtInt(state.config.n_test) }) : "" },
     { id: "preprocessing", label: t("ui.tab.preprocessing"), locked: !configured,
-      status: configured ? t("ui.step.findings", { n: state.findings.length }) : "" },
-    { id: "science", label: t("ui.tab.science"), locked: !configured, status: t("ui.ml.status") },
-    { id: "training", label: t("ui.train.title"), status: t("ui.train.status") },
+      status: state.cleaned ? t("ui.step.applied") : configured ? t("ui.step.findings", { n: state.findings.length }) : "" },
+    { id: "science", label: t("ui.tab.science"), locked: !config?.task, status: state.cleaned ? t("ui.train."+state.plan.method) : t("ui.flow.cleanFirst") },
+    { id: "training", label: t("ui.train.title"), locked: !config?.task, status: t("ui.train.status") },
+    { id: "evaluation", label:t("ui.flow.evaluate"), status:t("ui.flow.scores") },
+    { id: "prediction", label:t("ui.flow.predict"), status:t("ui.train.saved") },
     { id: "export", label: t("ui.tab.export"), locked: !configured,
       status: configured ? (state.applied ? t("ui.step.applied") : t("ui.step.not_applied")) : "" },
-  ], [t, state, configured]);
+  ], [t, state, configured, config]);
 
   return (
     <div className="app">
@@ -182,39 +191,54 @@ function Workspace() {
         {configured && (
           <TabPanel id="eda" active={tab} visited={visited}>
             <EdaTab key={config.revision} runs={runs} offline={current?.offline}
-              refresh={() => setRefresh(i => i + 1)} onTrain={() => selectTab("training")} eda={state.eda} findings={state.findings} upload={state.upload} />
+              refresh={() => setRefresh(i => i + 1)} onTrain={() => selectTab(state.cleaned ? "training" : "preprocessing")} eda={state.eda} findings={state.findings} upload={state.upload} />
           </TabPanel>
         )}
         {configured && (
           <TabPanel id="preprocessing" active={tab} visited={visited}>
             <PreprocessingTab sessionId={state.sessionId} eda={state.eda} findings={findings}
                               scaling={state.scaling} choices={state.choices} onChoice={onChoice}
-                              onReset={onReset} onScaling={onScaling} />
+                              onReset={onReset} onScaling={onScaling}>
+              <ExportTab clean revision={config.revision} sessionId={sessionId} findings={findings} choices={state.choices}
+                applied={state.cleaned} onApplied={(data, choices) => onApplied(data, choices, true)}
+                next={() => selectTab(config.task ? "science" : "export")} />
+              <OrderingPanel state={state} onChoice={onChoice} />
+            </PreprocessingTab>
           </TabPanel>
         )}
-        {configured && (
-          <TabPanel id="science" active={tab} visited={visited}>
-            <ScienceTab onRun={onRun} key={state.config.revision} state={state} onChoice={onChoice}
-              onSelectFeatures={(subset) => {
-                setState(s => ({ ...s, subset, applied: null }));
-                selectTab("export");
-              }} />
-          </TabPanel>
-        )}
-        <TabPanel id="training" active={tab} visited={visited}>
-          <TrainingTab onRun={onRun} onGuide={setGuide}
-            key={state.config?.revision || "saved"} state={state} />
-        </TabPanel>
+        {config?.task && ["science","training"].map(id =>
+          <TabPanel key={id} id={id} active={tab} visited={visited}>
+            {!state.cleaned ? <div className="panel">
+              <p>{t("ui.flow.cleanHint")}</p>
+              <button className="btn btn-primary" onClick={() => selectTab("preprocessing")}>{t("ui.tab.preprocessing")}</button>
+            </div> : id === "science" ?
+              <ScienceTab state={state} onRun={onRun} next={() => selectTab("training")}
+                onPlan={plan => setState(s => ({...s, plan, applied:null}))} /> :
+              <div className="tab-panel">
+                <h2>{t("ui.train.title")}</h2>
+                <TrainingTab key={JSON.stringify(state.plan)} state={state} onRun={info => {
+                  onRun(info);
+                  setSelected(info.id);
+                  selectTab("evaluation");
+                }} />
+              </div>}
+          </TabPanel>)}
+        {["evaluation","prediction"].map(id =>
+          <TabPanel key={id} id={id} active={tab} visited={visited}>
+            <SavedModels key={selected} selected={selected} setSelected={setSelected}
+              evaluate={id === "evaluation"} onGuide={setGuide}
+              onPredict={value => { setSelected(value); selectTab("prediction"); }} />
+          </TabPanel>)}
         {configured && (
           <TabPanel id="export" active={tab} visited={visited}>
-            <ExportTab sessionId={state.sessionId} findings={findings} choices={state.choices}
-                       applied={state.applied} onApplied={onApplied} subset={state.subset}
-                       onClear={() => setState(s => ({ ...s, subset: null, applied: null }))} />
+            {state.cleaned ? <ExportTab sessionId={sessionId} revision={config.revision} findings={findings}
+              choices={state.choices} applied={state.applied} onApplied={onApplied} plan={state.plan} /> :
+              <button className="btn btn-primary" onClick={() => selectTab("preprocessing")}>{t("ui.flow.cleanHint")}</button>}
           </TabPanel>
         )}
       </main>
       <GroqChat key={config?.revision || sessionId || "empty"} attachment={attachment}
-        guide={tab === "training" ? guide : null} />
+        guide={tab === "prediction" ? guide : null} />
     </div>
   );
 }

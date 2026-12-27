@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { getHistory, advice, pearson } from "../api.js";
+import { getHistory, advice, pearson, previewSelection } from "../api.js";
 import { errorMessage, useLabels } from "../LabelsContext.jsx";
 
 function Ordering({ column, labels, choices, request, onChoice }) {
@@ -99,7 +99,7 @@ export function Diagnostics({ result }) {
   </div>;
 }
 
-function Results({ result, onSelectFeatures }) {
+function Results({ result, onSelectFeatures, positive }) {
   const t = useLabels();
   const top = result.best[result.winner];
   const models = Object.keys(result.best);
@@ -117,7 +117,7 @@ function Results({ result, onSelectFeatures }) {
     </table></div>
     <p className="help">{t(result.run ? "ui.ml.tracked" : "ui.ml.offline", { id: result.run })}</p>
     <a className="btn" download="log.txt" href={"data:text/plain;charset=utf-8," + encodeURIComponent(result.log)}>{t("ui.ml.download")}</a>
-    <button className="btn btn-primary" onClick={() => onSelectFeatures({ features: top.features, id: result.id })}>{t("ui.ml.use")}</button>
+    <button className="btn btn-primary" onClick={() => onSelectFeatures({ k: top.features.length, folds:result.folds, positive })}>{t("ui.ml.use")}</button>
   </>;
 }
 
@@ -159,12 +159,12 @@ function Search({ request, task, classes, choices, onSelectFeatures, onRun }) {
         <button className="btn btn-primary" disabled={busy} onClick={run}>{t(busy ? "ui.ml.wait" : "ui.ml.run")}</button>
       </div>
       {error && <p role="alert">{error}</p>}
-      {result && <Results result={result} onSelectFeatures={onSelectFeatures} />}
+      {result && <Results positive={positive} result={result} onSelectFeatures={onSelectFeatures} />}
     </>}
   </section>;
 }
 
-export default function ScienceTab({ state, onChoice, onSelectFeatures, onRun }) {
+export function OrderingPanel({ state, onChoice }) {
   const t = useLabels();
   const { choices, sessionId, config, eda } = state;
   const request = { session_id: sessionId, revision: config.revision };
@@ -172,7 +172,7 @@ export default function ScienceTab({ state, onChoice, onSelectFeatures, onRun })
   const [selected, setSelected] = useState("");
   const column = columns.includes(selected) ? selected : columns[0];
   return <div className="tab-panel">
-    <h2>{t("ui.tab.science")}</h2>
+
     {column && <details className="panel">
       <summary>{t("ui.ml.order")}</summary>
       <label>{t("ui.ml.column")} <select value={column} onChange={e => setSelected(e.target.value)}>
@@ -180,7 +180,78 @@ export default function ScienceTab({ state, onChoice, onSelectFeatures, onRun })
       </select></label>
       <Ordering key={column} column={column} labels={eda.catalog[column].labels} choices={choices[column] || {}} request={request} onChoice={onChoice} />
     </details>}
-    <Search onRun={onRun} task={config.task} key={JSON.stringify(choices)} request={request} choices={choices} classes={config.classes} onSelectFeatures={onSelectFeatures} />
-    {config.task && <History sessionId={sessionId} />}
   </div>;
+}
+
+export default function ScienceTab({ state, onPlan, onRun, next }) {
+  const t = useLabels();
+  const { config, sessionId, choices, plan } = state;
+  const { derived, method, k } = plan;
+  const fields = config.predictors.filter(c => !Object.values(choices[c] || {}).includes("drop_column"));
+  const request = { session_id:sessionId, revision:config.revision, derived };
+  const setDerived = value => onPlan({ ...plan, derived:value });
+  function update(i, key, value) {
+    setDerived(derived.map((row,j) => i === j ? { ...row, [key]: value } : row));
+  }
+
+  return <div className="tab-panel">
+    <h2>{t("ui.flow.features")}</h2>
+    <section className="panel train-form">
+      {fields.length > 0 && <details>
+        <summary>{t("ui.train.derived")} ({derived.length})</summary>
+        {derived.map((row,i) => <div className="model-fields formula" key={i}>
+          <label>{t("ui.train.name")}<input required value={row.name} maxLength={80} onChange={e => update(i,"name",e.target.value)} /></label>
+          {["left","operation","right"].map(key => <label key={key}>{t("ui.train."+key)}
+            <select value={row[key]} onChange={e => update(i,key,e.target.value)}>
+              {(key === "operation" ? ["+","-","*","/"] : fields).map(v => <option key={v}>{v}</option>)}
+            </select></label>)}
+          <button className="btn" type="button" onClick={() => setDerived(derived.filter((_,j) => j !== i))}>{t("ui.train.remove")}</button>
+        </div>)}
+        <button type="button" className="btn" disabled={derived.length >= 12} onClick={() => setDerived([...derived,
+          { name: "", left: fields[0], operation: "+", right: fields[1] ?? fields[0] }])}>{t("ui.train.add")}</button>
+      </details>}
+
+      <div className="model-fields">
+        <label>{t("ui.train.selection")}<select value={method} onChange={e => onPlan({...plan, k:k || 3, method:e.target.value})}>
+          {["all","filter","wrapper","embedded","pearson"].map(v => <option value={v} key={v}>{t("ui.train."+v)}</option>)}
+        </select></label>
+        {method !== "all" && <label>{t("ui.train.k")}<input type="number" min="1" value={k}
+          onChange={e => onPlan({...plan, k:Number(e.target.value)})}/></label>}
+      </div>
+      <Preview key={JSON.stringify(plan)} body={{...request, choices, method, k}} next={next}/>
+    </section>
+    <Search onRun={onRun} task={config.task} key={JSON.stringify([choices,derived])} request={request}
+      choices={choices} classes={config.classes} onSelectFeatures={selection => {
+        onPlan({...plan, method:"pearson", ...selection});
+        next();
+      }}/>
+    <History sessionId={sessionId} />
+  </div>;
+}
+
+function Preview({ body, next }) {
+  const t = useLabels();
+  const [rows, setRows] = useState([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function preview() {
+    setBusy(true);
+    setError("");
+    try { setRows(await previewSelection(body)); }
+    catch (err) { setError(errorMessage(t, err)); }
+    finally { setBusy(false); }
+  }
+  return <>
+    <p className="help">{t("ui.flow.previewHelp")}</p>
+    <div className="actions">
+      <button className="btn" disabled={busy || body.k < 1} onClick={preview}>{t("ui.flow.preview")}</button>
+      <button className="btn btn-primary" disabled={busy || body.k < 1} onClick={next}>{t("ui.flow.train")}</button>
+    </div>
+    {error && <p role="alert">{error}</p>}
+    {!!rows.length && <div className="table-scroll feature-preview"><table className="data-table">
+      <thead><tr><th>{t("ui.ml.column")}</th><th>{t("ui.flow.score")}</th><th>{t("ui.flow.kept")}</th></tr></thead>
+      <tbody>{rows.map(row => <tr key={row.name}><th>{row.name}</th>
+        <td>{row.score?.toFixed(4) ?? "—"}</td><td>{row.selected ? "✓" : "—"}</td></tr>)}</tbody>
+    </table></div>}
+  </>;
 }

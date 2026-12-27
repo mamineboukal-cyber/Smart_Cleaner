@@ -1,25 +1,25 @@
 import { useEffect, useRef, useState } from "react";
+import Evaluation from "../components/Evaluation.jsx";
 import { Performance } from "../components/PredictionHelp.jsx";
 import { formValues, pretty, unit } from "../predictionFields.js";
 import { getGuide, listModels, predict, train } from "../api.js";
 import { errorMessage, useLabels } from "../LabelsContext.jsx";
 
-function TrainingForm({ state, onSaved }) {
+export function TrainingForm({ state, onSaved }) {
   const t = useLabels();
   const { config, sessionId, choices } = state;
-  const options = ["tree", "forest", "knn", config.task === "classification" ? "logistic" : "linear"];
+  const options = ["tree", "forest", "knn", "extra", "xgb", "gradient", "ada", "svm",
+    ...(config.task === "classification" ? ["logistic", "bayes"] : ["linear"])];
   const [models, setModels] = useState(["tree", "forest"]);
-  const [method, setMethod] = useState("all");
-  const [derived, setDerived] = useState([]);
+  const { method, k, derived } = state.plan || { method:"all", derived:[] };
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const fields = config.predictors;
   const binary = config.classes.length === 2;
 
   async function submit(e) {
     e.preventDefault();
     const form = new FormData(e.currentTarget);
-    const request = { session_id: sessionId, revision: config.revision, choices, models, method, derived,
+    const request = { session_id: sessionId, revision: config.revision, choices, models, method, k, derived,
       balancing: form.get("balancing") || "none",
       tune: form.has("tune"), intercept: form.has("intercept"), positive: form.get("positive") };
     for (const key of ["folds", "depth", "trees", "neighbors", "regularization", "k"]) {
@@ -36,22 +36,19 @@ function TrainingForm({ state, onSaved }) {
     }
   }
 
-  function update(i, key, value) {
-    setDerived(rows => rows.map((row,j) => i === j ? { ...row, [key]: value } : row));
-  }
-
   return <form className="panel train-form" onSubmit={submit}>
     <fieldset disabled={busy}>
       <legend>{t("ui.train.models")}</legend>
       <p className="help">{t("ui.train.help")}</p>
+      <p>{t("ui.train.selection")} · <strong>{t("ui.train."+method)} {method !== "all" && k}</strong></p>
       <div className="model-options">{options.map(m => <label key={m}>
         <input type="checkbox" checked={models.includes(m)} onChange={e => setModels(e.target.checked
           ? [...models,m] : models.filter(x => x !== m))} /> {t("ui.train." + m)}
       </label>)}</div>
       <div className="model-fields">
-        {binary && <label>{t("ui.ml.positive")}<select name="positive" defaultValue={config.classes[1]}>
+        {binary && <label>{t("ui.ml.positive")}<select name="positive" defaultValue={state.plan?.positive ?? config.classes[1]}>
           {config.classes.map(c => <option key={c}>{c}</option>)}</select></label>}
-        <label>{t("ui.ml.folds")}<input name="folds" type="number" required min="2" max="10" defaultValue="5" /></label>
+        <label>{t("ui.ml.folds")}<input name="folds" type="number" required min="2" max="10" defaultValue={state.plan?.folds || 5} /></label>
         {config.task === "classification" && <label>{t("ui.train.balancing")}
           <select name="balancing" defaultValue="none" aria-describedby="balance-help">
             <option value="none">{t("ui.train.noneBalancing")}</option>
@@ -59,36 +56,19 @@ function TrainingForm({ state, onSaved }) {
             <option value="smotenc">{t("ui.train.smotenc")}</option>
           </select>
         </label>}
-        {(models.includes("tree") || models.includes("forest")) && <label>{t("ui.train.depth")}
+        {models.some(m => ["tree","forest","xgb","gradient","extra"].includes(m)) && <label>{t("ui.train.depth")}
           <input name="depth" type="number" required min="1" max="32" defaultValue="8" /></label>}
-        {models.includes("forest") && <label>{t("ui.train.trees")}
+        {models.some(m => ["forest","xgb","gradient","ada","extra"].includes(m)) && <label>{t("ui.train.trees")}
           <input name="trees" type="number" required min="1" max="1000" defaultValue="100" /></label>}
         {models.includes("knn") && <label>{t("ui.train.neighbors")}
           <input name="neighbors" type="number" required min="1" defaultValue="5" /></label>}
-        {models.includes("logistic") && <label>{t("ui.train.regularization")}
+        {(models.includes("logistic") || models.includes("svm")) && <label>{t("ui.train.regularization")}
           <input name="regularization" type="number" step="any" required min="0.00001" max="10000" defaultValue="1" /></label>}
-        <label>{t("ui.train.selection")}<select value={method} onChange={e => setMethod(e.target.value)}>
-          {["all","filter","wrapper","embedded"].map(v => <option value={v} key={v}>{t("ui.train."+v)}</option>)}
-        </select></label>
-        {method !== "all" && <label>{t("ui.train.k")}<input type="number" name="k" required min="1" defaultValue="3" /></label>}
       </div>
       {config.task === "classification" && <p id="balance-help" className="help">{t("ui.train.balanceHelp")}</p>}
       {models.includes("linear") && <label><input type="checkbox" name="intercept" defaultChecked /> {t("ui.train.intercept")}</label>}
       <label><input type="checkbox" name="tune" defaultChecked /> {t("ui.train.tune")}</label>
-      {fields.length > 0 && <details>
-        <summary>{t("ui.train.derived")} ({derived.length})</summary>
-        {derived.map((row,i) => <div className="model-fields formula" key={i}>
-          <label>{t("ui.train.name")}<input required value={row.name} maxLength={80} onChange={e => update(i,"name",e.target.value)} /></label>
-          {["left","operation","right"].map(key => <label key={key}>{t("ui.train."+key)}
-            <select value={row[key]} onChange={e => update(i,key,e.target.value)}>
-              {(key === "operation" ? ["+","-","*","/"] : fields).map(v => <option key={v}>{v}</option>)}
-            </select></label>)}
-          <button className="btn" type="button" onClick={() => setDerived(derived.filter((_,j) => j !== i))}>{t("ui.train.remove")}</button>
-        </div>)}
-        <button type="button" className="btn" disabled={derived.length >= 12} onClick={() => setDerived([...derived,
-          { name: "", left: fields[0], operation: "+", right: fields[1] ?? fields[0] }])}>{t("ui.train.add")}</button>
-      </details>}
-      <button className="btn btn-primary" disabled={!models.length}>{t(busy ? "ui.ml.wait" : "ui.train.start")}</button>
+      <button className="btn btn-primary" disabled={!models.length || k < 1 || derived.some(d => !d.name.trim())}>{t(busy ? "ui.ml.wait" : "ui.train.start")}</button>
       {error && <p role="alert" className="alert alert-error">{error}</p>}
     </fieldset>
   </form>;
@@ -166,16 +146,7 @@ export function Predictor({ model, onGuide }) {
       {model.run && <p>MLflow <code>{model.run}</code></p>}
       <code>{Object.keys(model.inputs).join(", ")}</code>
     </details>
-    <details>
-      <summary>{t("ui.train.validation")}</summary>
-      <div className="table-scroll"><table className="data-table">
-        <thead><tr><th>{t("ui.ml.model")}</th><th>{t("ui.train.parameters")}</th><th>{model.metric}</th><th>{t("ui.ml.folds")}</th></tr></thead>
-        <tbody>{model.trials.map((r,i) => <tr key={i}>
-          <th>{t("ui.train."+r.model)}</th><td>{Object.entries(r.params).map(([k,v]) => k+" = "+v).join(", ")}</td>
-          <td>{r.score.toFixed(4)}</td><td>{r.scores.map(v => v.toFixed(3)).join(" / ")}</td>
-        </tr>)}</tbody>
-      </table></div>
-    </details>
+
     <form ref={form} className="train-form predict-form" onSubmit={submit}>
       <h3>{t("ui.guide.new")}</h3>
       <p className="help">{t("ui.guide.review")}</p>
@@ -194,10 +165,13 @@ export function Predictor({ model, onGuide }) {
   </>;
 }
 
-export default function TrainingTab({ state, onRun, onGuide }) {
+export default function TrainingTab({ state, onRun }) {
+  return <TrainingForm state={state} onSaved={onRun} />;
+}
+
+export function SavedModels({ selected, setSelected, onGuide, evaluate, onPredict }) {
   const t = useLabels();
   const [saved, setSaved] = useState([]);
-  const [selected, setSelected] = useState("");
   const [status, setStatus] = useState("");
   const [refresh, setRefresh] = useState(0);
   useEffect(() => {
@@ -210,16 +184,8 @@ export default function TrainingTab({ state, onRun, onGuide }) {
     return () => { active = false; };
   }, [refresh]);
   const active = saved.find(m => m.id === selected) || saved[0];
-  function onSaved(info) {
-    onRun?.(info);
-    setSaved(rows => [info, ...rows]);
-    setSelected(info.id);
-    setRefresh(v => v + 1);
-    setStatus(info.run ? t("ui.guide.saved") : t("ui.train.local"));
-  }
   return <div className="tab-panel">
-    <h2>{t("ui.train.title")}</h2>
-    {state.config?.task && <TrainingForm state={state} onSaved={onSaved} />}
+    <h2>{t(evaluate ? "ui.flow.evaluate" : "ui.flow.predict")}</h2>
     <section className="panel saved-models">
       <div className="split-title"><h3>{t("ui.train.saved")}</h3>
         <button className="btn" onClick={() => { setStatus(""); setRefresh(v => v + 1); }}>{t("ui.train.reload")}</button></div>
@@ -230,7 +196,8 @@ export default function TrainingTab({ state, onRun, onGuide }) {
         </select>
         {active.config?.balancing && active.config.balancing !== "none" &&
           <p className="help">{t("ui.train.synthetic", {method:active.config.balancing.toUpperCase(), count:active.synthetic_rows})}</p>}
-        <Predictor key={active.id} model={active} onGuide={onGuide} />
+        {evaluate ? <Evaluation key={active.id} model={active} onPredict={() => onPredict(active.id)} /> :
+          <Predictor key={active.id} model={active} onGuide={onGuide} />}
       </> : <p className="help">{t("ui.train.empty")}</p>}
     </section>
   </div>;

@@ -35,15 +35,39 @@ MESSAGES: dict[str, str] = {
     "ui.dash.clean": "All training cells have values.",
     "ui.tab.preprocessing": "Clean",
     "ui.tab.export": "Export",
-    "ui.tab.science": "Data science & ML",
+    "ui.tab.science": "Features",
+    "ui.flow.features": "Feature engineering & selection",
+    "ui.flow.evaluate": "Evaluation",
+    "ui.flow.predict": "Prediction",
+    "ui.flow.scores": "Scores & curves",
+    "ui.flow.useWinner": "Predict with winner",
+    "ui.flow.metrics": "The first row is the saved winner. The ranking shows the fold mean and standard deviation. Other metrics pool out-of-fold predictions. Multiclass scores use macro averages.",
+    "ui.flow.axes": "False positive rate (horizontal) and true positive rate (vertical)",
+    "ui.flow.legacy": "Retrain this model to see detailed validation metrics.",
+    "ui.flow.next": "Continue →",
+    "ui.flow.preview": "Preview features",
+    "ui.flow.score": "Score or rank",
+    "ui.flow.kept": "Kept",
+    "ui.flow.previewHelp": "Preview uses the training split. Each fold repeats the selection. Pearson keeps whole source columns and their encoded outputs.",
+    "ui.flow.train": "Continue to training →",
+    "ui.flow.cleanFirst": "Clean first",
+    "ui.flow.cleanHint": "Review and apply cleaning in Clean to continue.",
+    "ui.flow.prepare": "Prepare export",
     "ui.ml.status": "Ordinal encoding · Pearson",
     "ui.ml.title": "Pearson feature selection",
     "ui.ml.help": "Compare three models down to three predictors. Each fold learns its own ranking and preprocessing. Classification uses stratified folds. Regression uses shuffled folds.",
     "ui.ml.binary": "Choose a supervised target on import to compare models.",
     "ui.rule.selection": "Feature selection",
     "ui.ml.model": "Model",
-    "ui.train.title": "Train & predict",
-    "ui.train.status": "Tuning and saved models",
+    "ui.train.title": "Training",
+    "ui.train.status": "Models & tuning",
+    "ui.train.xgb": "XGBoost",
+    "ui.train.extra": "Extra Trees",
+    "ui.train.ada": "AdaBoost",
+    "ui.train.gradient": "Gradient Boosting",
+    "ui.train.svm": "SVM",
+    "ui.train.bayes": "Gaussian Naive Bayes",
+    "ui.train.pearson": "Pearson",
     "ui.train.help": "Use the settings from Clean. Feature selection and preprocessing are fitted separately in each fold. The best configuration is refit on training rows and saved locally.",
     "ui.train.models": "Algorithms",
     "ui.train.balancing": "Class balancing",
@@ -158,7 +182,7 @@ MESSAGES: dict[str, str] = {
     "ui.ml.up": "Move {label} up",
     "ui.ml.down": "Move {label} down",
     "ui.ml.column": "Column",
-    "ui.ml.use": "Use winning columns for export",
+    "ui.ml.use": "Train with winning feature count",
     "ui.ml.subset": "Winning inputs · preprocessing refit on training rows",
     "ui.ml.clear": "Clear feature selection",
     "ui.other": "Other",
@@ -173,7 +197,7 @@ MESSAGES: dict[str, str] = {
     "ui.step.findings": "{n} findings",
     "ui.step.findings_one": "{n} finding",
     "ui.step.applied": "Applied",
-    "ui.step.not_applied": "Not applied yet",
+    "ui.step.not_applied": "Prepare files",
     "ui.error.network": "The server could not be reached. Start the backend on port 8000, then try again.",
     "ui.error.title": "Something went wrong",
     "ui.dismiss": "Dismiss",
@@ -316,8 +340,8 @@ MESSAGES: dict[str, str] = {
     "ui.prep.heading": "Preprocessing & cleaning",
     "ui.prep.intro": (
         "For each column: what was detected on the train split, the recommended step with the numbers "
-        "behind it, and every alternative. Choose one option per finding. Nothing is applied until "
-        "the Execute & export step."
+        "behind it, and every alternative. Apply cleaning before selecting features. Training refits "
+        "the chosen steps in each fold to prevent leakage."
     ),
     "ui.prep.reset": "Reset to recommendations",
     "ui.prep.dataset_findings": "Dataset-level findings",
@@ -351,7 +375,7 @@ MESSAGES: dict[str, str] = {
     "ui.prep.rows_dropped": "{n} train rows are dropped by your choices. Test rows are kept and transformed.",
     "ui.prep.stat": "Statistic",
     # --- UI: Export tab ---
-    "ui.export.heading": "Execute & export",
+    "ui.export.heading": "Export prepared data",
     "ui.export.leakage_note": (
         "Every transformer (imputer, outlier fences, power transform, encoder, scaler) is fitted on the "
         "train split only, then applied to train and test. Row drops affect train only, so the test "
@@ -363,10 +387,10 @@ MESSAGES: dict[str, str] = {
     "ui.export.none": "Set to none",
     "ui.export.dropped": "Columns to drop",
     "ui.export.dropped_list": "Dropped:",
-    "ui.export.apply": "Apply transformations",
+    "ui.export.apply": "Apply cleaning & transformations",
     "ui.export.applying": "Applying…",
     "ui.export.download": "Download zip",
-    "ui.export.apply_first": "Apply the transformations to enable the download.",
+    "ui.export.apply_first": "Prepare the selected features to download your files.",
     "ui.export.result": "Result",
     "ui.export.n_train": "Train rows",
     "ui.export.n_test": "Test rows",
@@ -482,8 +506,8 @@ MESSAGES: dict[str, str] = {
     ),
     "reason.imbalance.class_weight_balanced": (
         "Smallest / largest class = {ratio} (threshold: < {threshold}; smallest class: '{smallest}'). "
-        "A model could score well by ignoring the rare class; class weights correct this without "
-        "inventing rows. Recorded only: no resampling is done."
+        "Class weights are a recommendation only. To generate synthetic training rows, "
+        "choose SMOTE or SMOTENC under Training → Class balancing."
     ),
     "reason.imbalance.none": (
         "Smallest / largest class = {ratio} (>= {threshold}; smallest class: '{smallest}'). "

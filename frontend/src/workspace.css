@@ -26,7 +26,13 @@
 .file-tag {color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:.87rem}
 .theme-button {gap:8px; flex:none; font-size:.85rem}
 .masthead nav {grid-column:1/-1; min-width:0}
-.stepper {grid-template-columns:repeat(6,minmax(0,1fr)); gap:5px}
+.stepper {grid-template-columns:repeat(8,minmax(0,1fr)); gap:5px}
+.eval-grid { display:grid; grid-template-columns:minmax(0,1.35fr) minmax(0,1fr); gap:24px; margin-block:20px }
+.eval-grid svg { display:block; max-width:300px; margin:12px auto }
+.saved-models .btn[aria-pressed=true],.eval-grid .correct {background:var(--accent-soft);color:var(--accent-hover)}
+.feature-preview {max-height:320px;margin-top:16px}
+@media(max-width:1250px) { .stepper {grid-template-columns:repeat(4,minmax(0,1fr))} }
+@media(max-width:720px) { .eval-grid {grid-template-columns:minmax(0,1fr)} }
 .step {align-items:center; padding:12px 8px 14px; gap:9px}
 .step[aria-selected=true] {color:var(--accent); background:var(--accent-soft)}
 .step[aria-selected=true] .step-index::after {display:none}
@@ -116,7 +122,7 @@ select { min-height:42px; max-width:100% }
 .missing-row.stability {grid-template-columns:minmax(80px,30%) 1fr auto}
 .split-title input[type=search] {border:1px solid var(--rule-strong);border-radius:9px;background:var(--surface);color:var(--ink);padding:12px;font:inherit;max-width:100%}
 @media(max-width:1050px) {
-  .stepper {grid-template-columns:repeat(3,minmax(0,1fr))}
+  .stepper {grid-template-columns:repeat(4,minmax(0,1fr))}
   .step-status {display:none}
   .step {padding:9px; justify-content:center}
 }

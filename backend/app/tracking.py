@@ -104,6 +104,8 @@ def save_training(info):
             client.log_param(rid, key, info[key])
         client.log_param(rid, "balancing", info.get("config", {}).get("balancing", "none"))
         for step, trial in enumerate(info["trials"]):
+            for metric, value in trial.get("evaluation", {}).get("metrics", {}).items():
+                client.log_metric(rid, "oof_" + metric.replace(" ", "_").replace("²", "2"), value, step=step)
             client.log_metric(rid, "validation_" + info["metric"].replace(" ", "_"), trial["score"], step=step)
         client.log_dict(rid, dict(info, method="Training", run=rid), "result.json")
         client.set_terminated(rid)

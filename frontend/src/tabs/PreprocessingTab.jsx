@@ -7,7 +7,7 @@ import { useLabels } from "../LabelsContext.jsx";
 
 const SEVERITY_RANK = { info: 0, warning: 1, error: 2 };
 
-export default function PreprocessingTab({ sessionId, eda, findings, scaling, choices, onChoice, onReset, onScaling }) {
+export default function PreprocessingTab({ sessionId, eda, findings, scaling, choices, onChoice, onReset, onScaling, children }) {
   const t = useLabels();
   const target = eda.columns.find((c) => c.is_target)?.name ?? null;
   const columns = useMemo(() => eda.columns.filter((c) => !c.is_target), [eda]);
@@ -42,6 +42,7 @@ export default function PreprocessingTab({ sessionId, eda, findings, scaling, ch
         <button type="button" className="btn" onClick={onReset}>{t("ui.prep.reset")}</button>
       </div>
 
+      {children}
       {datasetFindings.length > 0 && (
         <div className="panel dataset-findings">
           <h3>{t("ui.prep.dataset_findings")}</h3>

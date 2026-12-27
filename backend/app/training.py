@@ -17,7 +17,7 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 from threadpoolctl import threadpool_limits
 
-from app import balancing, experiments, features, tracking
+from app import balancing, evaluation, experiments, features, tracking
 
 ROOT = Path(__file__).resolve().parents[2] / "data" / "models"
 
@@ -44,7 +44,7 @@ def engineer(frame, formulas):
     return result
 
 
-def prepare_session(s, req):
+def prepare_session(s, req, *, export=False):
     types, choices = dict(s.types), dict(req.choices)
     numeric = {c for c in s.types if c != s.target and pd.api.types.is_numeric_dtype(s.split.train[c])}
     for spec in req.derived:
@@ -52,26 +52,36 @@ def prepare_session(s, req):
             raise ValueError("Use a unique feature name and two numeric predictors.")
         types[spec.name] = "numeric"
         choices[spec.name] = {"missing": "median"}
-    split = replace(s.split, train=engineer(s.split.train, req.derived))
+    split = replace(s.split, train=engineer(s.split.train, req.derived),
+                    test=engineer(s.split.test, req.derived) if export and req.derived else s.split.test)
     return replace(s, types=types, split=split), req.model_copy(update={"choices": choices})
 
 
 def candidates(req, classification):
     for name in dict.fromkeys(req.models):
-        if (classification and name == "linear") or (not classification and name == "logistic"):
+        if (classification and name == "linear") or (not classification and name in ("logistic", "bayes")):
             raise ValueError("Choose an algorithm compatible with your prediction task.")
         params = {
             "tree": {"max_depth": req.depth}, "forest": {"max_depth": req.depth, "n_estimators": req.trees},
             "knn": {"n_neighbors": req.neighbors}, "linear": {"fit_intercept": req.intercept},
             "logistic": {"C": req.regularization},
+            "svm": {"C": req.regularization}, "bayes": {"var_smoothing": 1e-9},
+            "ada": {"n_estimators": req.trees, "learning_rate": 1.0},
+            "extra": {"max_depth": req.depth, "n_estimators": req.trees},
+            "xgb": {"max_depth": req.depth, "n_estimators": req.trees},
+            "gradient": {"max_depth": req.depth or 3, "n_estimators": req.trees},
         }[name]
         yield name, params
         if req.tune:
-            if name in ("tree", "forest"):
-                yield name, dict(params, max_depth=3 if req.depth != 3 else 8)
+            if "max_depth" in params:
+                yield name, dict(params, max_depth=3 if params["max_depth"] != 3 else 8)
+            elif name == "ada":
+                yield name, dict(params, learning_rate=0.3)
+            elif name == "bayes":
+                yield name, dict(var_smoothing=1e-7)
             elif name == "knn":
                 yield name, dict(n_neighbors=3 if req.neighbors != 3 else 5)
-            elif name == "logistic":
+            elif name in ("logistic", "svm"):
                 yield name, dict(C=0.1 if req.regularization != 0.1 else 1.0)
             else:
                 yield name, dict(fit_intercept=not req.intercept)
@@ -82,9 +92,33 @@ def fit_candidate(req, name, params, x, y, classification):
     if name == "logistic" and "alpha" in model.get_params():
         params = {"alpha": 1 / params["C"]}
     model.set_params(**params)
-    if name in ("linear", "knn", "logistic"):
+    if name in ("linear", "knn", "logistic", "svm"):
         model = make_pipeline(StandardScaler(), model)
+    if name == "svm" and classification:
+        from sklearn.calibration import CalibratedClassifierCV
+        if y.value_counts().min() < 2:
+            raise ValueError("SVM calibration needs two examples per class in every training fold.")
+        model = CalibratedClassifierCV(model, cv=min(3, int(y.value_counts().min())))
+    if name == "xgb" and classification:
+        from sklearn.preprocessing import LabelEncoder
+        encoder = LabelEncoder().fit(y)
+        model.fit(x.to_numpy(), encoder.transform(y))
+        return EncodedClassifier(model, encoder)
     return model.fit(x.to_numpy(), y)
+
+
+class EncodedClassifier:
+    """Keep XGBoost's integer codes internal to the fitted estimator."""
+    def __init__(self, estimator, encoder):
+        self.estimator = estimator
+        self.encoder = encoder
+        self.classes_ = encoder.classes_
+
+    def predict(self, x):
+        return self.encoder.inverse_transform(self.estimator.predict(x).astype(int))
+
+    def predict_proba(self, x):
+        return self.estimator.predict_proba(x)
 
 
 def transform(s, req, part):
@@ -155,7 +189,10 @@ def train(s, req):
         raise ValueError("Insufficient observations for cross-validation.")
     splitter = (StratifiedKFold if cls else KFold)(count, shuffle=True, random_state=42)
     metric = ("F2" if binary else "Macro F2") if cls else "RMSE"
-    trials = [dict(model=m, params=p, scores=[]) for m, p in candidates(req, cls)]
+    classes = sorted(labels.unique().tolist()) if cls else []
+    trials = [dict(model=m, params=p, scores=[], predictions=[], probabilities=[])
+              for m, p in candidates(req, cls)]
+    truths = []
     baseline = []
     with threadpool_limits(limits=1):
         for fit, val in splitter.split(frame, labels):
@@ -163,6 +200,7 @@ def train(s, req):
             r, x, y = transform(s, req, part)
             vx = features.matrix(r.test[x.columns]).to_numpy()
             truth = labels.iloc[val]
+            truths.append(truth.to_numpy())
             constant = y.mode().iloc[0] if cls else y.mean()
             baseline.append(validation_score(metric, truth, [constant] * len(val), req.positive))
             x, y = balancing.resample(req.balancing, r, x, y)
@@ -171,9 +209,17 @@ def train(s, req):
                     raise ValueError("Reduce the neighbor count for this dataset.")
                 model = fit_candidate(req, row["model"], row["params"], x, y, cls)
                 pred = model.predict(vx)
+                row["predictions"].append(pred)
+                if cls:
+                    row["probabilities"].append(model.predict_proba(vx))
                 row["scores"].append(validation_score(metric, truth, pred, req.positive))
         for row in trials:
             row["score"] = float(np.mean(row["scores"]))
+            row["std"] = float(np.std(row["scores"]))
+            probs = row.pop("probabilities")
+            row["evaluation"] = evaluation.summarize(
+                np.concatenate(truths), np.concatenate(row.pop("predictions")),
+                np.vstack(probs) if cls else None, classes, req.positive)
         trials.sort(key=lambda row: row["score"], reverse=cls)
         best = trials[0]
         r, x, y = transform(s, req, features.training_split(s))

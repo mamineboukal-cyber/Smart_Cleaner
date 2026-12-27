@@ -1,5 +1,3 @@
-// Step 4: summarise the choices, apply them (fitted on train only) and download
-// the zip with train.csv, test.csv and report.xlsx.
 import { useState } from "react";
 import { apply as applyApi, exportUrl } from "../api.js";
 import { countChoices, followScaling } from "../choices.js";
@@ -7,22 +5,23 @@ import ErrorAlert from "../components/ErrorAlert.jsx";
 import { fmtInt } from "../format.js";
 import { errorMessage, useLabels } from "../LabelsContext.jsx";
 
-export default function ExportTab({ sessionId, findings, choices, applied, onApplied, subset, onClear }) {
+export default function ExportTab({ sessionId, findings, choices, applied, onApplied, plan, revision, clean, next }) {
   const t = useLabels();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
+  const params = { session_id:sessionId, revision, method:plan?.method || "all", k:plan?.k, derived:plan?.derived || [] };
   const counts = countChoices(findings, choices);
 
   async function run() {
     setBusy(true);
     setError(null);
     try {
-      let res = await applyApi({ session_id: sessionId, choices, subset: subset?.features, comparison_id: subset?.id });
+      let res = await applyApi({ ...params, choices });
       // The backend recomputes each scaling recommendation after the earlier steps.
       // Follow it where the user kept the recommendation, and apply once more, so the
       // screen and report.xlsx agree on what was recommended and what was applied.
-      const followed = subset ? { choices, changed: false } : followScaling(findings, choices, res.scaling);
-      if (followed.changed) res = await applyApi({ session_id: sessionId, choices: followed.choices, subset: subset?.features, comparison_id: subset?.id });
+      const followed = !clean ? { choices, changed: false } : followScaling(findings, choices, res.scaling);
+      if (followed.changed) res = await applyApi({ ...params, choices:followed.choices });
       onApplied(res, followed.choices);
     } catch (err) {
       setError(errorMessage(t, err));
@@ -36,25 +35,21 @@ export default function ExportTab({ sessionId, findings, choices, applied, onApp
     : [];
 
   return (
-    <section className="tab-panel" aria-labelledby="export-heading">
-      <h2 id="export-heading">{t("ui.export.heading")}</h2>
-      <p className="alert alert-info">{t("ui.export.leakage_note")}</p>
-      {subset && <div className="panel">
-        <h3>{t("ui.ml.subset")}</h3>
-        <p>{subset.features.join(" · ")}</p>
-        <button className="btn" disabled={busy} onClick={onClear}>{t("ui.ml.clear")}</button>
-      </div>}
+    <section className="tab-panel">
+      {!clean && <><h2>{t("ui.export.heading")}</h2>
+        <p>{t("ui.train.selection")} · {t("ui.train."+params.method)} {params.method !== "all" && params.k}</p>
+      </>}
       {error && <ErrorAlert message={error} onDismiss={() => setError(null)} />}
 
       <div className="panel">
         <h3>{t("ui.export.summary")}</h3>
-        {!subset && <dl className="facts">
+        <dl className="facts">
           <div><dt>{t("ui.export.recommended")}</dt><dd className="num-mono">{counts.recommended}</dd></div>
           <div><dt>{t("ui.export.changed")}</dt><dd className="num-mono">{counts.changed}</dd></div>
           <div><dt>{t("ui.export.none")}</dt><dd className="num-mono">{counts.none}</dd></div>
-          <div><dt>{t("ui.export.dropped")}</dt><dd className="num-mono">{!subset && counts.dropped.length}</dd></div>
-        </dl>}
-        {!subset && counts.dropped.length > 0 && (
+          <div><dt>{t("ui.export.dropped")}</dt><dd className="num-mono">{counts.dropped.length}</dd></div>
+        </dl>
+        {counts.dropped.length > 0 && (
           <p className="dropped-list">
             <span className="help">{t("ui.export.dropped_list")}</span>{" "}
             {counts.dropped.map((c) => <code key={c}>{c}</code>)}
@@ -62,12 +57,12 @@ export default function ExportTab({ sessionId, findings, choices, applied, onApp
         )}
         <div className="actions export-actions">
           <button type="button" className={`btn apply-btn${applied ? "" : " btn-primary"}`} onClick={run} disabled={busy}>
-            {busy ? t("ui.export.applying") : t("ui.export.apply")}
+            {busy ? t("ui.export.applying") : t(clean ? "ui.export.apply" : "ui.flow.prepare")}
           </button>
-          {applied
+          {clean ? (applied && <button className="btn btn-primary" onClick={next}>{t("ui.flow.next")}</button>) : applied
             ? <a className="btn btn-primary" href={exportUrl(sessionId, applied.download)} download>{t("ui.export.download")}</a>
             : <button type="button" className="btn" disabled>{t("ui.export.download")}</button>}
-          {!applied && <p className="help">{t("ui.export.apply_first")}</p>}
+          {!clean && !applied && <p className="help">{t("ui.export.apply_first")}</p>}
         </div>
       </div>
 
@@ -80,7 +75,7 @@ export default function ExportTab({ sessionId, findings, choices, applied, onApp
             <div><dt>{t("ui.export.n_columns_out")}</dt><dd className="num-mono">{fmtInt(applied.n_columns_out)}</dd></div>
             <div><dt>{t("ui.export.rows_dropped")}</dt><dd className="num-mono">{fmtInt(applied.rows_dropped_train)}</dd></div>
           </dl>
-          <p className="help export-contents">{t("ui.export.contents")}</p>
+          {!clean && <p className="help export-contents">{t("ui.export.contents")}</p>}
           {appliedRows.length > 0 && (
             <div className="table-scroll">
               <table className="data-table">

@@ -8,22 +8,24 @@ It is generic: nothing is tied to one dataset. The tests run the full flow on ir
 
 1. **Import:** upload a CSV (`,` or `;` separator, European decimals supported) or an Excel file and pick the sheet. Choose supervised (with a target column) or unsupervised. You can correct the inferred column types.
 2. **EDA:** types, statistics, missing values, outliers, distributions and a correlation heatmap, all computed on the training split.
-3. **Preprocessing:** each column shows its anomalies, the recommended transformation with its reason, and every alternative with its trade-off. Accept it, pick another, or choose "none". A before/after preview is available per column.
-4. **Data science & ML** supports [ordinal advice and Pearson feature selection](docs/pearson.md).
-5. **Train & predict** compares algorithms, saves the best model locally and predicts new rows. You can reopen saved models after restarting the server.
-6. **Export** applies your cleaning choices or exports the selected Pearson inputs.
+3. **Clean** reviews missing values, outliers, encoding, scaling and [ordinal advice](docs/pearson.md). Click **Apply cleaning & transformations**. Changing a choice requires another apply.
+4. **Features** creates arithmetic predictors and previews Filter, RFE, forest importance or [Pearson selection](docs/pearson.md). Keep all predictors to skip selection.
+5. **Training** compares algorithms, optionally tunes parameters and saves the winner locally.
+6. **Evaluation** shows fold scores, pooled validation metrics and classification diagnostics. Select a trial for its confusion matrix and ROC curve.
+7. **Prediction** accepts original values and applies the saved transformations. Saved models work without a new upload.
+8. **Export** downloads the configured training and test partitions, report and log. Unsupervised projects can go straight from cleaning to export.
 
 ## Training and prediction
 
-For imbalanced classification, open **Train & predict → Class balancing**. Leave it off for a reference run. Choose **SMOTE** for numeric predictors or **SMOTENC** for mixed numeric and categorical predictors. Each fold needs at least two training examples per class. Compare F2 on the same folds.
+For imbalanced classification, open **Training → Class balancing**. Leave it off for a reference run. Choose **SMOTE** for numeric predictors or **SMOTENC** for mixed numeric and categorical predictors. Each fold needs at least two training examples per class. Compare F2 on the same folds.
 
 Balancing runs after feature selection on each training fold and again on the final training partition. It never changes validation rows, held-out data, exports or prediction inputs. Saved results show the synthetic row count. Existing environments should reinstall `backend/requirements.txt` before restarting the API.
 
-Choose a supervised target, review **Clean**, then open **Train & predict**. Select decision tree, random forest, KNN, logistic regression for classification or linear regression for regression. Add numeric sums, differences, products or ratios before fitting. Zero denominators become missing values filled with the training median.
+Choose decision tree, random forest, KNN, SVM, Extra Trees, AdaBoost, Gradient Boosting or XGBoost for either task. Classification also supports logistic regression and Gaussian Naive Bayes. Regression also supports linear regression. In **Features**, zero denominators in derived ratios produce missing values handled by training median imputation.
 
-Training uses the Clean settings and its own optional filter, recursive elimination or forest importance selection. Pearson export is separate. Each fold fits preprocessing and selection on its training partition. Tuning compares two configurations per algorithm using the same folds. The winner maximizes binary or macro F2, or minimizes regression RMSE. Scores are validation estimates. The test partition stays separate.
+Each fold fits preprocessing and selection on its training partition. Tuning compares two configurations per algorithm using the same folds. The winner maximizes binary or macro F2, or minimizes regression RMSE. Scores are validation estimates. The test partition stays separate.
 
-Choose a saved model in **Train & predict**. Open Groq and select **Generate example** to share the model summary, including field names and numeric ranges. Review the example before clicking **Fill prediction form**, then click **Predict**. Dataset rows and current form values stay local. Retrain older models to see training ranges and a baseline measured on the same validation folds.
+Choose a saved model in **Prediction**. Open Groq and select **Generate example** to share the model summary, including field names and numeric ranges. Review the example before clicking **Fill prediction form**, then click **Predict**. Dataset rows and current form values stay local. Retrain older models to see training ranges and a baseline measured on the same validation folds.
 
 ### Local API
 

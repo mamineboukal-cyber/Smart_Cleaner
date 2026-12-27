@@ -1,8 +1,8 @@
 # Pearson selection and ordinal encoding
 
-Import a supervised dataset and choose the target. For the bank example, use the original CSV, select `is_fraud`, and set `score_risque_client` to numeric. Keep all eleven predictors for the baseline. The experiment automatically excludes `client_id` and `transaction_id`.
+Import a supervised dataset and choose the target. For the bank example, use the original CSV, select `is_fraud`, and set `score_risque_client` to numeric. In **Clean**, drop identifiers such as `client_id` and `transaction_id`, review date extraction and category encoding, then apply cleaning.
 
-Open **Data science & ML**. Choose positive class `1`, five folds, and **Compare models**. Download `log.txt` or use **Use winning columns for export** to refit the winning preprocessing on all training rows. The export uses the same encoded column order for both partitions, including standardization for KNN. Clear the selection to use manual cleaning instead.
+Open **Features**. Choose positive class `1`, five folds, and **Compare models**. Download `log.txt` or select **Train with winning feature count**. Training repeats the ranking within each fold using that count. Choose your algorithms and balancing settings independently. Export uses the final training ranking and selected cleaning settings. Model-specific scaling and synthetic rows stay internal to training.
 
 For multiclass classification the search uses macro F2 and ranks by maximum absolute one-vs-rest correlation. For regression it minimizes mean RMSE using shuffled K-fold validation. Select the prediction task on import to override automatic detection.
 
@@ -10,7 +10,7 @@ For multiclass classification the search uses macro F2 and ranks by maximum abso
 
 Smart Cleaner reserves 20% of rows for testing. On the remaining rows it uses shuffled stratified folds with seed 42. The fold count is capped at the minority class count. The same folds serve every model and subset size.
 
-Each fold learns numeric medians, one-hot categories and absolute Pearson rankings from its training rows. Missing nominal labels become Unknown. The bank fields `date` and `heure` represent weekday and hour. The largest absolute indicator correlation represents each nominal column. Constant predictors score zero. Ties preserve input order.
+Each fold fits the chosen cleaning steps on its training rows. The highest absolute correlation among encoded outputs represents their source column. Pearson keeps those outputs together. Constant predictors score zero. Ties preserve input order.
 
 The search compares a balanced random forest with 100 trees, a balanced decision tree and distance-weighted KNN with up to five neighbors and standardized inputs. For classification it selects the highest mean validation F2, favoring fewer columns on ties. The log shows each fold ranking and a separate full-training ranking for export. These scores measure model selection performance. The held-out rows remain unused.
 

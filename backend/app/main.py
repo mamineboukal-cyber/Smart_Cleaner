@@ -5,6 +5,7 @@ Flow: /upload -> /configure (dedupe, split, findings on train) -> /eda, /finding
 """
 
 import uuid
+from dataclasses import replace
 import hashlib
 import pandas as pd
 from copy import copy
@@ -58,8 +59,9 @@ class PreviewRequest(BaseModel):
 
 
 class ApplyRequest(BaseModel):
+    derived: list[training.Derived] = Field(default_factory=list, max_length=12)
     revision: str = ""
-    method: Literal["all","filter","wrapper","embedded"] = "all"
+    method: Literal["all","filter","wrapper","embedded","pearson"] = "all"
     k: int | None = Field(None, ge=1)
     session_id: str
     choices: dict[str, dict[str, str]] = {}
@@ -230,11 +232,13 @@ def selection(req: ApplyRequest):
     s = _configured(req.session_id,req.revision)
     if not s.target:
         raise ValueError("Choose a target first.")
+    s, req = training.prepare_session(s, req)
     r,_ = features.prepare(s,req,features.training_split(s))
     return features.select(r,s.target,s.split.task,req.method,req.k)
 
 
 class PearsonRequest(BaseModel):
+    derived: list[training.Derived] = Field(default_factory=list, max_length=12)
     session_id: str
     revision: str
     positive: str | None = None
@@ -255,13 +259,21 @@ def pearson_search(req: PearsonRequest):
             dropped.append(col)
         elif opts.get("encoding") == "ordinal":
             orders[col] = list(map(str, features.resolve(s, col, opts)["_order"]))
-    train = s.split.train.drop(columns=dropped)
-    categorical = [c for c in train if s.types[c] == "categorical"]
-    result = pearson.run(train, s.target, req.positive, req.folds, orders, categorical, s.split.task)
+    prepared, settings = training.prepare_session(s, req)
+
+    def clean(fit, val):
+        return features.prepare(prepared, settings, replace(prepared.split, train=fit, test=val))[0]
+
+    train = prepared.split.train.drop(columns=dropped)
+    categorical = [c for c in train if prepared.types[c] == "categorical"]
+    use_pipeline = "choices" in req.model_fields_set or bool(req.derived)
+    result = pearson.run(train, s.target, req.positive, req.folds, orders, categorical, s.split.task,
+                         prepare=clean if use_pipeline else None)
     result["id"] = uuid.uuid4().hex
     result["run"] = tracking.save_pearson(s, result, req.positive, dropped, orders)
     s.pearson_recipe = dict(id=result["id"], model=result["winner"], categorical=categorical,
-                            features=result["best"][result["winner"]]["features"], orders=orders)
+                            features=result["best"][result["winner"]]["features"], orders=orders,
+                            settings=req if use_pipeline else None)
     s.events.append(result["log"])
     return result
 
@@ -269,11 +281,11 @@ def pearson_search(req: PearsonRequest):
 class TrainingRequest(RunRequest):
     balancing: Literal["none", "smote", "smotenc"] = "none"
     revision: str = Field(min_length=1)
-    models: list[Literal["linear", "logistic", "tree", "forest", "knn"]] = Field(min_length=1, max_length=4)
+    models: list[Literal["linear", "logistic", "tree", "forest", "knn", "xgb", "svm",
+                         "bayes", "gradient", "ada", "extra"]] = Field(min_length=1, max_length=10)
     tune: bool = True
     intercept: bool = True
     regularization: float = Field(1.0, gt=0, le=10000)
-    derived: list[training.Derived] = Field(default_factory=list, max_length=12)
 
 
 @app.post("/train")
@@ -349,11 +361,17 @@ def apply(req: ExportRequest) -> dict:
         if (not recipe or req.comparison_id != recipe["id"]
                 or req.subset != recipe["features"] or req.method != "all"):
             raise HTTPException(409, "Selection changed. Select the latest comparison again.")
-        r = pearson.export_inputs(s.split, s.target, recipe)
-        choices = {c: {"_order": recipe["orders"][c]} for c in req.subset if c in recipe["orders"]}
-        extra["Pearson"] = [dict(source=c, output=k, model=recipe["model"]) for k,c in r.sources.items()]
+        if recipe.get("settings"):
+            prepared, settings = training.prepare_session(s, recipe["settings"], export=True)
+            r, choices = features.prepare(prepared, settings, prepared.split)
+            features.select(r, s.target, s.split.task, "pearson", len(req.subset))
+        else:
+            r = pearson.export_inputs(s.split, s.target, recipe)
+            choices = {c: {"_order": recipe["orders"][c]} for c in req.subset if c in recipe["orders"]}
+        extra["Pearson"] = [dict(source=c, output=k, model=recipe["model"]) for k,c in r.sources.items() if k in r.train]
     else:
-        r, choices = features.prepare(s, req, s.split)
+        prepared, settings = training.prepare_session(s, req, export=True)
+        r, choices = features.prepare(prepared, settings, prepared.split)
     if req.method != "all":
         if not s.target:
             raise ValueError("Select a target first.")

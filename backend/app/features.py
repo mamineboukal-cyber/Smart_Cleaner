@@ -38,7 +38,7 @@ def resolve(s, c, options):
         values = labels(s, c)
         ids = options.get("_order", "").split(",")
         if sorted(ids) != sorted(map(str, range(len(values)))):
-            raise ValueError(f"Confirm the category order for {c} in Data Science.")
+            raise ValueError(f"Confirm the category order for {c} in Clean under Ordinal encoding.")
         opts["_order"] = [values[int(i)] for i in ids]
     return opts
 
@@ -134,6 +134,13 @@ def matrix(frame):
 
 def select(result, target, task, method, k):
     X = result.train.drop(columns=[target])
+    if method == "pearson":
+        from app.pearson import cleaned_rank
+        names, scores, _ = cleaned_rank(result, target, task)
+        keep = set(names[:k or len(names)])
+        cols = [c for c in result.train if c == target or result.sources[c] in keep]
+        result.train, result.test = result.train[cols], result.test[cols]
+        return [dict(name=c, source=c, selected=c in keep, score=scores[c]) for c in names]
     scores = [None] * len(X.columns)
     keep = set(X.columns)
     if method != "all":
