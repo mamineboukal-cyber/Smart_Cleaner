@@ -1,7 +1,8 @@
 import { expect, test } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Reply } from "./components/GroqChat.jsx";
-import { pretty, unit, Performance, formValues } from "./components/PredictionHelp.jsx";
+import { Performance } from "./components/PredictionHelp.jsx";
+import { pretty, unit, formValues } from "./predictionFields.js";
 import { PredictionField } from "./tabs/TrainingTab.jsx";
 
 test("chat displays Markdown tables and code without external images or raw HTML", () => {

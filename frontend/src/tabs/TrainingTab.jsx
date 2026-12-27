@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { formValues, Performance, pretty, unit } from "../components/PredictionHelp.jsx";
+import { Performance } from "../components/PredictionHelp.jsx";
+import { formValues, pretty, unit } from "../predictionFields.js";
 import { getGuide, listModels, predict, train } from "../api.js";
 import { errorMessage, useLabels } from "../LabelsContext.jsx";
 
@@ -129,7 +130,7 @@ export function Predictor({ model, onGuide }) {
       if (active) { setError(err.message); setSchema({options:new Map()}); }
     });
     return () => { active = false; onGuide?.(null); };
-  }, [model.id, onGuide]);
+  }, [model, onGuide]);
   async function submit(e) {
     e.preventDefault();
     const data = new FormData(e.currentTarget);

@@ -3,7 +3,7 @@ import { chatPayload } from "../insights.js";
 import { chat, generateExample } from "../api.js";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { pretty } from "./PredictionHelp.jsx";
+import { pretty } from "../predictionFields.js";
 import { errorMessage, useLabels } from "../LabelsContext.jsx";
 
 function Spark() {
