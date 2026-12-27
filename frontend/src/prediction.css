@@ -1,0 +1,59 @@
+.saved-models {gap:14px}
+.saved-models > select {font-size:.93rem; padding:12px}
+.saved-models details summary {font-size:.9rem; font-weight:600; color:var(--ink-2)}
+.saved-models .technical {color:var(--muted); font-size:.84rem}
+.performance {display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,216px),1fr)); gap:12px}
+.performance article {min-width:0; padding:18px; border-radius:14px; background:var(--surface-sunk); border:1px solid var(--rule)}
+.performance article:nth-child(2) {background:var(--accent-soft)}
+.performance span {font-size:.8rem; color:var(--muted); font-weight:600}
+.performance strong {display:block; font-size:1.42rem; letter-spacing:-.03em; margin:6px 0}
+.performance p,.model-help p,.prediction-field small {font-size:.83rem; line-height:1.5; color:var(--muted); font-weight:400}
+.predict-form {border-top:1px solid var(--rule); padding-top:20px; gap:12px}
+.predict-form .model-fields {grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr)); align-items:start; gap:18px}
+.prediction-field span {font-size:.91rem; line-height:1.3}
+.prediction-field span small {font-weight:600; color:var(--accent)}
+.prediction-field input,.prediction-field select {font-size:1rem; font-weight:400; min-height:46px}
+.prediction-field input::placeholder,.groq textarea::placeholder {color:var(--muted); opacity:1}
+.groq.mobile-open {width:min(430px,calc(100% - 36px)); height:min(750px,calc(100dvh - 36px)); padding-inline:16px}
+.groq .chat-head {min-height:62px}
+.chat-head .chat-close {min-height:36px; width:36px; padding:0}
+.chat-log,.markdown pre,.md-table,.model-help pre,.share-summary pre {
+  scrollbar-width:thin; scrollbar-color:var(--rule-strong) transparent;
+}
+.chat-log {padding:14px 4px 14px 0; min-height:0}
+.chat-log .bubble {line-height:1.55; font-size:.92rem; padding:14px}
+.chat-log .bubble > strong {display:block; margin-bottom:6px}
+.chat-log .bubble.assistant {white-space:normal}
+.markdown > :first-child {margin-top:0}
+.markdown > :last-child {margin-bottom:0}
+.markdown :is(p,ul,ol,pre,blockquote,.md-table) {margin-block:.7em}
+.markdown :is(ol,ul) {padding-inline-start:1.35em}
+.markdown :is(h1,h2,h3,h4) {font-size:1rem; margin:12px 0 6px}
+.markdown a {color:var(--accent)}
+.markdown code {font-family:var(--font-mono); font-size:.85em}
+.markdown pre,.model-help pre,.share-summary pre {background:var(--surface); border:1px solid var(--rule); border-radius:9px; padding:12px; overflow:auto; white-space:pre}
+.md-table {overflow:auto; border-radius:9px; border:1px solid var(--rule)}
+.md-table table {border-collapse:collapse; width:100%; background:var(--surface); font-size:.82rem}
+.md-table th,.md-table td {padding:8px 10px; text-align:left; border-bottom:1px solid var(--rule); white-space:nowrap}
+.md-table th {background:var(--accent-soft)}
+.model-help {display:grid; gap:10px; margin-bottom:16px; overflow-wrap:anywhere; grid-template-columns:minmax(0,1fr)}
+.model-help h3 {font-size:1.1rem}
+.model-help small {color:var(--accent); font-weight:600}
+.model-help pre {font-size:.78rem; max-height:160px}
+.model-help summary {cursor:pointer; color:var(--ink-2)}
+.model-help label {font-size:.84rem}
+.model-help [role=alert] {color:var(--error-ink)}
+.example-preview {background:var(--surface-sunk); border-radius:12px; padding:14px}
+.example-preview dl {margin:10px 0}
+.example-preview dl div {display:flex; gap:12px; justify-content:space-between; border-bottom:1px solid var(--rule); padding:6px 0}
+.example-preview dd {font-weight:600; margin:0; text-align:right}
+.example-preview .btn {margin-top:10px; width:100%}
+.groq .composer {border-top:1px solid var(--rule); max-height:48%; overflow-y:auto; padding:12px 0 max(12px,env(safe-area-inset-bottom))}
+.groq .composer div {background:var(--surface-sunk); padding:8px}
+.groq .composer textarea {background:transparent; color:var(--ink); font-size:.95rem}
+.groq .composer p {line-height:1.45; margin-top:6px}
+@media(max-width:720px) {
+  .groq.mobile-open {width:100%; height:100dvh}
+  .groq .composer textarea {font-size:1rem}
+  .performance article {padding:14px}
+}

@@ -31,6 +31,8 @@ export const chat = (messages) => postJson("/chat", { messages });
 export const train = body => postJson("/train", body);
 export const listModels = () => request("/models");
 export const getModelOptions = id => request("/models/" + encodeURIComponent(id) + "/options");
+export const getGuide = id => request("/models/" + encodeURIComponent(id) + "/guide");
+export const generateExample = id => postJson("/models/" + encodeURIComponent(id) + "/example", {});
 export const predict = body => postJson("/predict", body);
 export const getHistory = (sid) => request("/history?session_id=" + encodeURIComponent(sid));
 

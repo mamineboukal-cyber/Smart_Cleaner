@@ -101,6 +101,26 @@ def transform(s, req, part):
     return result, x, y
 
 
+def numeric_hints(frame, inputs):
+    result = {}
+    for name, kind in inputs.items():
+        if kind != "number":
+            continue
+        values = pd.to_numeric(frame[name], errors="coerce").dropna().astype(float)
+        values = values[np.isfinite(values)]
+        if len(values):
+            result[name] = dict(low=float(values.min()), high=float(values.max()),
+                                example=float(values.median()), integer=bool((values % 1 == 0).all()))
+    return result
+
+
+def validation_score(metric, truth, pred, positive):
+    if metric == "RMSE":
+        return float(np.sqrt(mean_squared_error(truth, pred)))
+    options = dict(pos_label=positive) if metric == "F2" else dict(average="macro")
+    return float(fbeta_score(truth, pred, beta=2, zero_division=0, **options))
+
+
 def register(info, bundle):
     ROOT.mkdir(parents=True, exist_ok=True)
     key = info["id"]
@@ -134,24 +154,21 @@ def train(s, req):
     splitter = (StratifiedKFold if cls else KFold)(count, shuffle=True, random_state=42)
     metric = ("F2" if binary else "Macro F2") if cls else "RMSE"
     trials = [dict(model=m, params=p, scores=[]) for m, p in candidates(req, cls)]
+    baseline = []
     with threadpool_limits(limits=1):
         for fit, val in splitter.split(frame, labels):
             part = replace(s.split, train=frame.iloc[fit], test=frame.iloc[val])
             r, x, y = transform(s, req, part)
             vx = features.matrix(r.test[x.columns]).to_numpy()
             truth = labels.iloc[val]
+            constant = y.mode().iloc[0] if cls else y.mean()
+            baseline.append(validation_score(metric, truth, [constant] * len(val), req.positive))
             for row in trials:
                 if row["model"] == "knn" and row["params"]["n_neighbors"] > len(x):
                     raise ValueError("Reduce the neighbor count for this dataset.")
                 model = fit_candidate(req, row["model"], row["params"], x, y, cls)
                 pred = model.predict(vx)
-                if binary:
-                    score = fbeta_score(truth, pred, beta=2, pos_label=req.positive, zero_division=0)
-                elif cls:
-                    score = fbeta_score(truth, pred, beta=2, average="macro", zero_division=0)
-                else:
-                    score = np.sqrt(mean_squared_error(truth, pred))
-                row["scores"].append(float(score))
+                row["scores"].append(validation_score(metric, truth, pred, req.positive))
         for row in trials:
             row["score"] = float(np.mean(row["scores"]))
         trials.sort(key=lambda row: row["score"], reverse=cls)
@@ -169,9 +186,11 @@ def train(s, req):
     info = dict(id=uuid.uuid4().hex, time=time.time(), dataset=s.dataset, target=s.target,
                 task=s.split.task, model=best["model"], score=best["score"], metric=metric,
                 folds=count, inputs=inputs, trials=trials, columns=x.columns.tolist(),
+                baseline=float(np.mean(baseline)),
                 config=req.model_dump(exclude={"session_id", "revision"}))
-    register(info, dict(inputs=inputs, pipes=pipes, formulas=formulas, columns=x.columns.tolist(), model=model))
     info["run"] = tracking.save_training(info)
+    register(info, dict(inputs=inputs, pipes=pipes, formulas=formulas, columns=x.columns.tolist(),
+                        model=model, hints=numeric_hints(frame.loc[r.train.index], inputs)))
     return info
 
 
@@ -185,7 +204,10 @@ def load_bundle(model_id):
 
 def input_options(model_id):
     """Read the fitted encoders, including those in models saved before the UI update."""
-    bundle = load_bundle(model_id)
+    return encoder_options(load_bundle(model_id))
+
+
+def encoder_options(bundle):
     options = {}
     for name in bundle["inputs"]:
         pipe = bundle["pipes"].get(name)

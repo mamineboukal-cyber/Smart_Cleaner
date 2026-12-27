@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
-import { getModelOptions, listModels, predict, train } from "../api.js";
+import { useEffect, useRef, useState } from "react";
+import { formValues, Performance, pretty, unit } from "../components/PredictionHelp.jsx";
+import { getGuide, listModels, predict, train } from "../api.js";
 import { errorMessage, useLabels } from "../LabelsContext.jsx";
 
 function TrainingForm({ state, onSaved }) {
@@ -83,31 +84,52 @@ function TrainingForm({ state, onSaved }) {
   </form>;
 }
 
-export function PredictionField({ name, type, index, options }) {
+export function PredictionField({ name, type, index, options, hint, value, change }) {
   const t = useLabels();
-  return <label>{name}{options?.length
-    ? <select name={"v"+index} required defaultValue="">
-        <option value="" disabled>{t("ui.dash.choose")}</option>
-        {options.map((v,i) => <option key={i} value={i}>{String(v)}</option>)}
-      </select>
-    : <input name={"v"+index} type={type} step={type === "number" ? "any" : undefined} required />}</label>;
+  const sample = hint?.integer ? Math.round(hint.example) : hint?.example;
+  const suffix = unit(name);
+  const props = {name:"v"+index, required:true, value, onChange:e => change?.(e.target.value)};
+  return <label className="prediction-field">
+    <span title={name}>{pretty(name)} {suffix && <small>{suffix}</small>}</span>
+    {options?.length
+      ? <select {...props}>
+          <option value="" disabled>{t("ui.dash.choose")}</option>
+          {options.map((v,i) => <option key={i} value={i}>{String(v)}</option>)}
+        </select>
+      : <input {...props} type={type} step={type === "number" ? "any" : undefined}
+          placeholder={sample != null ? t("ui.guide.example", {value:sample}) : undefined} />}
+    {hint && <small>{t("ui.guide.range")} {hint.low.toLocaleString()} – {hint.high.toLocaleString()} {suffix}</small>}
+  </label>;
 }
 
-export function Predictor({ model }) {
+export function Predictor({ model, onGuide }) {
   const t = useLabels();
   const [answer, setAnswer] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [options, setOptions] = useState(null);
+  const [schema, setSchema] = useState(null);
+  const [values, setValues] = useState([]);
+  const form = useRef(null);
+  const options = schema?.options;
   useEffect(() => {
     let active = true;
-    getModelOptions(model.id).then(values => {
-      if (active) setOptions(new Map(Object.entries(values)));
+    getGuide(model.id).then(data => {
+      if (!active) return;
+      const mapped = new Map(Object.entries(data.options));
+      setSchema({...data, options:mapped});
+      onGuide?.({id:model.id, context:data.context, fill(row) {
+        if (!active || form.current?.querySelector("fieldset")?.disabled) return false;
+        setValues(formValues(model, mapped, row));
+        setAnswer(null);
+        setError("");
+        form.current?.scrollIntoView({block:"center"});
+        return true;
+      }});
     }).catch(err => {
-      if (active) { setError(err.message); setOptions(new Map()); }
+      if (active) { setError(err.message); setSchema({options:new Map()}); }
     });
-    return () => { active = false; };
-  }, [model.id]);
+    return () => { active = false; onGuide?.(null); };
+  }, [model.id, onGuide]);
   async function submit(e) {
     e.preventDefault();
     const data = new FormData(e.currentTarget);
@@ -127,8 +149,13 @@ export function Predictor({ model }) {
     }
   }
   return <>
-    <p className="help">{t("ui.train.target")} · {model.target} · {model.metric} {model.score.toFixed(4)}</p>
-    <code>{model.id}</code>
+    <Performance model={model} />
+    <details className="technical">
+      <summary>{t("ui.guide.technical")}</summary>
+      <p>Model ID <code>{model.id}</code></p>
+      {model.run && <p>MLflow <code>{model.run}</code></p>}
+      <code>{Object.keys(model.inputs).join(", ")}</code>
+    </details>
     <details>
       <summary>{t("ui.train.validation")}</summary>
       <div className="table-scroll"><table className="data-table">
@@ -139,10 +166,14 @@ export function Predictor({ model }) {
         </tr>)}</tbody>
       </table></div>
     </details>
-    <form className="train-form" onSubmit={submit} onChange={() => setAnswer(null)}>
-      <p className="help">{t("ui.train.inputs")}</p>
+    <form ref={form} className="train-form predict-form" onSubmit={submit}>
+      <h3>{t("ui.guide.new")}</h3>
+      <p className="help">{t("ui.guide.review")}</p>
+
       <fieldset disabled={busy || !options} className="model-fields">{Object.entries(model.inputs).map(([name,type],i) =>
-        <PredictionField key={name} name={name} type={type} index={i} options={options?.get(name)} />)}</fieldset>
+        <PredictionField key={name} name={name} type={schema?.context?.inputs[name]?.type === "category" ? type : schema?.context?.inputs[name]?.type || type}
+          index={i} options={options?.get(name)} hint={schema?.hints?.[name]}
+          value={values[i] ?? ""} change={v => { setValues(old => { const next = [...old]; next[i]=v; return next; }); setAnswer(null); }} />)}</fieldset>
       <button className="btn btn-primary" disabled={busy || !options}>{t(busy ? "ui.ml.wait" : "ui.train.predict")}</button>
       {error && <p className="alert alert-error" role="alert">{error}</p>}
       {answer && <div role="status" className="prediction">
@@ -153,7 +184,7 @@ export function Predictor({ model }) {
   </>;
 }
 
-export default function TrainingTab({ state, onRun }) {
+export default function TrainingTab({ state, onRun, onGuide }) {
   const t = useLabels();
   const [saved, setSaved] = useState([]);
   const [selected, setSelected] = useState("");
@@ -174,7 +205,7 @@ export default function TrainingTab({ state, onRun }) {
     setSaved(rows => [info, ...rows]);
     setSelected(info.id);
     setRefresh(v => v + 1);
-    setStatus(info.run ? t("ui.ml.tracked", { id: info.run }) : t("ui.train.local"));
+    setStatus(info.run ? t("ui.guide.saved") : t("ui.train.local"));
   }
   return <div className="tab-panel">
     <h2>{t("ui.train.title")}</h2>
@@ -185,9 +216,9 @@ export default function TrainingTab({ state, onRun }) {
       {status && <p role="status">{status}</p>}
       {active ? <>
         <select aria-label={t("ui.train.saved")} value={active.id} onChange={e => { setSelected(e.target.value); setStatus(""); }}>
-          {saved.map(m => <option key={m.id} value={m.id}>{m.target} · {t("ui.train."+m.model)} · {new Date(m.time * 1000).toLocaleString()}</option>)}
+          {saved.map(m => <option key={m.id} value={m.id}>{pretty(m.target)} · {t("ui.train."+m.model)} · {new Date(m.time * 1000).toLocaleString()}</option>)}
         </select>
-        <Predictor key={active.id} model={active} />
+        <Predictor key={active.id} model={active} onGuide={onGuide} />
       </> : <p className="help">{t("ui.train.empty")}</p>}
     </section>
   </div>;

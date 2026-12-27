@@ -19,12 +19,16 @@ Choose a supervised target, review **Clean**, then open **Train & predict**. Sel
 
 Training uses the Clean settings and its own optional filter, recursive elimination or forest importance selection. Pearson export is separate. Each fold fits preprocessing and selection on its training partition. Tuning compares two configurations per algorithm using the same folds. The winner maximizes binary or macro F2, or minimizes regression RMSE. Scores are validation estimates. The test partition stays separate.
 
+Choose a saved model in **Train & predict**. Open Groq and select **Generate example** to share the model summary, including field names and numeric ranges. Review the example before clicking **Fill prediction form**, then click **Predict**. Dataset rows and current form values stay local. Retrain older models to see training ranges and a baseline measured on the same validation folds.
+
 ### Local API
 
 See [FastAPI documentation](http://127.0.0.1:8000/docs) for request schemas.
 
 - `POST /train` accepts the configured session ID, revision, algorithms, settings, cleaning choices and optional derived features. Returns trial scores and the saved model ID.
 - `GET /models` lists saved models with their required input fields.
+- `GET /models/{id}/guide` returns input hints and a model summary.
+- `POST /models/{id}/example` requests a synthetic example from Groq and validates it locally.
 - `POST /predict` accepts a model ID and 1–1000 rows containing the original predictor fields. Omit the target and computed features. Classification also returns probabilities in the listed class order.
 
 Models and fitted transformations stay under `data/models/`. Keep this single-user server local and load only its own trusted artifacts. Retrain after incompatible dependency changes. A failed MLflow write does not prevent local use.

@@ -285,11 +285,27 @@ def models():
     return training.list_models()
 
 
-@app.get("/models/{model_id}/options")
-def model_options(model_id: str):
+def checked_model(model_id: str):
     if len(model_id) != 32 or any(c not in "0123456789abcdef" for c in model_id):
         raise HTTPException(404, "Unknown saved model.")
-    return training.input_options(model_id)
+    return model_id
+
+
+@app.get("/models/{model_id}/options")
+def model_options(model_id: str):
+    return training.input_options(checked_model(model_id))
+
+
+@app.get("/models/{model_id}/guide")
+def model_guide(model_id: str):
+    from app.guidance import guide
+    return guide(checked_model(model_id))
+
+
+@app.post("/models/{model_id}/example")
+def model_example(model_id: str):
+    from app.guidance import example
+    return example(checked_model(model_id))
 
 
 @app.post("/predict")

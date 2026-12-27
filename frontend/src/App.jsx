@@ -8,6 +8,7 @@ import { LabelsContext, useLabels } from "./LabelsContext.jsx";
 import Logo from "./components/Logo.jsx";
 import GroqChat from "./components/GroqChat.jsx";
 import "./workspace.css";
+import "./prediction.css";
 import { getHistory, listModels } from "./api.js";
 import { mergeRuns, summaryFor } from "./insights.js";
 import ScienceTab from "./tabs/ScienceTab.jsx";
@@ -67,6 +68,7 @@ function Workspace() {
     window.dispatchEvent(new Event("sc-theme"));
   }, [dark]);
   const [tab, setTab] = useState("import");
+  const [guide, setGuide] = useState(null);
   // Tabs stay mounted once visited (so their local state survives switching);
   // a new analysis clears the list so the later tabs start fresh.
   const [visited, setVisited] = useState(() => new Set(["import"]));
@@ -200,7 +202,8 @@ function Workspace() {
           </TabPanel>
         )}
         <TabPanel id="training" active={tab} visited={visited}>
-          <TrainingTab onRun={onRun} key={state.config?.revision || "saved"} state={state} />
+          <TrainingTab onRun={onRun} onGuide={setGuide}
+            key={state.config?.revision || "saved"} state={state} />
         </TabPanel>
         {configured && (
           <TabPanel id="export" active={tab} visited={visited}>
@@ -210,7 +213,8 @@ function Workspace() {
           </TabPanel>
         )}
       </main>
-      <GroqChat key={config?.revision || sessionId || "empty"} attachment={attachment} />
+      <GroqChat key={config?.revision || sessionId || "empty"} attachment={attachment}
+        guide={tab === "training" ? guide : null} />
     </div>
   );
 }

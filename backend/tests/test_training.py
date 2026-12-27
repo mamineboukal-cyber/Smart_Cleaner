@@ -30,6 +30,8 @@ def test_train_reload_and_predict(client, task, model):
     assert response.status_code == 200, response.text
     info = response.json()
     assert len(info["trials"]) == 8
+    assert info["baseline"] >= 0
+    assert client.get("/models").json()[0]["run"] == "mock"
     assert "ratio" in info["columns"]
     scores = [r["score"] for r in info["trials"]]
     assert info["score"] == (min if task == "regression" else max)(scores)
@@ -44,6 +46,32 @@ def test_train_reload_and_predict(client, task, model):
     assert client.post("/predict", json=query).json() == result.json()
     query["rows"][0]["y"] = 1
     assert client.post("/predict", json=query).status_code == 400
+
+
+def test_guided_example_is_scoped_and_validated(client, monkeypatch):
+    import json
+    monkeypatch.setenv("GROQ_API_KEY", "fixture")
+    info = client.post("/train", json=dict(**setup(client, "regression"), models=["tree"])).json()
+    path = "/models/" + info["id"]
+    guide = client.get(path + "/guide").json()
+    assert guide["context"]["inputs"]["city"] == {"type": "category", "choices": 2}
+    assert 0 <= guide["hints"]["x"]["example"] <= 79
+    values = [10, 2, 1]
+
+    def post(url, **kwargs):
+        prompt = json.loads(kwargs["json"]["messages"][1]["content"])
+        assert prompt == guide["context"]
+        assert "options" not in prompt and "id" not in prompt
+        return features.httpx.Response(200, request=features.httpx.Request("POST", url),
+            json={"choices": [{"message": {"content": json.dumps({"values": values})}}]})
+
+    monkeypatch.setattr(features.httpx, "post", post)
+    row = client.post(path + "/example").json()["row"]
+    assert row == {"x": 10, "z": 2, "city": "B"}
+    assert client.post("/predict", json=dict(model_id=info["id"], rows=[row])).status_code == 200
+    for invalid in [[999, 2, 1], [1, 2, -1], [1, 2, 1, 3], [1.5, 2, 1]]:
+        values[:] = invalid
+        assert client.post(path + "/example").status_code == 400
 
 
 def test_reject_leakage_and_bad_ids(client):
