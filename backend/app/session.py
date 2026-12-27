@@ -33,6 +33,14 @@ class Session:
     stats: dict = field(default_factory=dict)
     result: ApplyResult | None = None
     choices: dict = field(default_factory=dict)
+    revision: str = ""
+    pearson_recipe: dict = field(default_factory=dict)
+    dataset: str = ""
+    job: dict = field(default_factory=dict)
+    history: list = field(default_factory=list)
+    events: list = field(default_factory=list)
+    selection: dict = field(default_factory=dict)
+    download: str = ""
     baseline_auc: float | None = None   # cross-validated on train (classification only)
 
 

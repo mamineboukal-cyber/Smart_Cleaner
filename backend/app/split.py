@@ -38,7 +38,7 @@ def detect_task(y: pd.Series) -> str:
     return "classification" if y.nunique(dropna=True) <= MAX_CLASSIFICATION_UNIQUE else "regression"
 
 
-def prepare_and_split(df: pd.DataFrame, mode: str, target: str | None, seed: int = RANDOM_STATE) -> SplitResult:
+def prepare_and_split(df: pd.DataFrame, mode: str, target: str | None, seed: int = RANDOM_STATE, override=None) -> SplitResult:
     n_raw = len(df)
     deduped = df.drop_duplicates()
     n_duplicates = n_raw - len(deduped)
@@ -51,7 +51,7 @@ def prepare_and_split(df: pd.DataFrame, mode: str, target: str | None, seed: int
         before = len(deduped)
         deduped = deduped[deduped[target].notna()]
         n_target_missing = before - len(deduped)
-        task = detect_task(deduped[target])
+        task = override or detect_task(deduped[target])
         if task == "classification":
             counts = deduped[target].value_counts()
             if counts.min() < 2:

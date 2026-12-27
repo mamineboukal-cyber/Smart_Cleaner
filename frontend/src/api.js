@@ -27,6 +27,8 @@ const postJson = (path, body) =>
   request(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
 export const getLabels = () => request("/labels");
+export const chat = (messages) => postJson("/chat", { messages });
+export const getHistory = (sid) => request("/history?session_id=" + encodeURIComponent(sid));
 
 export function upload(file, sheet) {
   const form = new FormData();
@@ -40,4 +42,6 @@ export const getEda = (sid) => request(`/eda?session_id=${encodeURIComponent(sid
 export const getFindings = (sid) => request(`/findings?session_id=${encodeURIComponent(sid)}`);
 export const preview = (body) => postJson("/preview", body);
 export const apply = (body) => postJson("/apply", body);
+export const pearson = (body) => postJson("/pearson", body);
+export const advice = (body) => postJson("/advice", body);
 export const exportUrl = (sid) => `${API}/export?session_id=${encodeURIComponent(sid)}`;

@@ -210,3 +210,25 @@ def test_indicator_for_categorical():
     train = pd.DataFrame({"c": ["a", None, "b"]})
     p = ColumnPipeline("c", "categorical", {"missing": "mode", "missing_indicator": "add_indicator"}).fit(train)
     assert p.transform(train, True)["c_was_missing"].tolist() == [0, 1, 0]
+
+
+def test_ordinal_keeps_numeric_order():
+    """Sorting categories as text put 10 between 1 and 2."""
+    train = pd.DataFrame({"s": [1, 2, 10, 3, 9]})
+    out = ColumnPipeline("s", "categorical", {"encoding": "ordinal"}).fit(train).transform(train, True)
+    assert out["s"].tolist() == [0, 1, 4, 2, 3]
+
+
+def test_ordinal_text_categories_still_sorted_as_text():
+    train = pd.DataFrame({"c": ["b", "a", "c"]})
+    out = ColumnPipeline("c", "categorical", {"encoding": "ordinal"}).fit(train).transform(train, True)
+    assert out["c"].tolist() == [1, 0, 2]
+
+
+def test_as_numeric_keeps_values_including_unseen_test_values():
+    train = pd.DataFrame({"s": [1, 2, 3, None]})
+    test = pd.DataFrame({"s": [11, 2, None]})
+    p = ColumnPipeline("s", "categorical", {"missing": "mode", "encoding": "as_numeric"}).fit(train)
+    assert p.transform(train, True)["s"].tolist() == [1.0, 2.0, 3.0, 1.0]
+    assert p.transform(test, False)["s"].tolist() == [11.0, 2.0, 1.0]
+    assert p.applied() == {"missing": "mode", "encoding": "as_numeric"}

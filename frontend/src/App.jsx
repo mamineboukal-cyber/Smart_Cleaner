@@ -1,4 +1,4 @@
-// Holds the whole session state and the four workflow steps.
+// Holds the whole session state and workflow steps.
 // Steps after Import stay locked until /configure succeeds.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { NetworkError, getLabels } from "./api.js";
@@ -6,7 +6,9 @@ import { defaultChoices, followScaling, setChoice } from "./choices.js";
 import { fmtInt } from "./format.js";
 import { LabelsContext, useLabels } from "./LabelsContext.jsx";
 import Logo from "./components/Logo.jsx";
+import GroqChat from "./components/GroqChat.jsx";
 import EdaTab from "./tabs/EdaTab.jsx";
+import ScienceTab from "./tabs/ScienceTab.jsx";
 import ExportTab from "./tabs/ExportTab.jsx";
 import ImportTab from "./tabs/ImportTab.jsx";
 import PreprocessingTab from "./tabs/PreprocessingTab.jsx";
@@ -75,18 +77,18 @@ function Workspace() {
   }, []);
 
   const onAnalysed = useCallback(({ config, eda, findings }) => {
-    setState((s) => ({ ...s, config, eda, findings, choices: defaultChoices(findings), scaling: {}, applied: null }));
+    setState((s) => ({ ...s, config, eda, findings, choices: defaultChoices(findings), scaling: {}, applied: null, subset: null }));
     setVisited(new Set(["import"]));
     selectTab("eda");
   }, [selectTab]);
 
   // Changing a choice invalidates the last /apply, so the download can't be stale.
   const onChoice = useCallback((column, rule, option) => {
-    setState((s) => ({ ...s, choices: setChoice(s.choices, column, rule, option), applied: null }));
+    setState((s) => ({ ...s, choices: setChoice(s.choices, column, rule, option), applied: null, subset: null }));
   }, []);
 
   const onReset = useCallback(() => {
-    setState((s) => ({ ...s, choices: defaultChoices(s.findings), scaling: {}, applied: null }));
+    setState((s) => ({ ...s, choices: defaultChoices(s.findings), scaling: {}, applied: null, subset: null }));
   }, []);
 
   // Scaling runs last, so /preview and /apply recompute its recommendation on each
@@ -112,6 +114,7 @@ function Workspace() {
       status: configured ? t("ui.step.split", { train: fmtInt(state.config.n_train), test: fmtInt(state.config.n_test) }) : "" },
     { id: "preprocessing", label: t("ui.tab.preprocessing"), locked: !configured,
       status: configured ? t("ui.step.findings", { n: state.findings.length }) : "" },
+    { id: "science", label: t("ui.tab.science"), locked: !configured, status: t("ui.ml.status") },
     { id: "export", label: t("ui.tab.export"), locked: !configured,
       status: configured ? (state.applied ? t("ui.step.applied") : t("ui.step.not_applied")) : "" },
   ], [t, state, configured]);
@@ -145,12 +148,23 @@ function Workspace() {
           </TabPanel>
         )}
         {configured && (
+          <TabPanel id="science" active={tab} visited={visited}>
+            <ScienceTab key={state.config.revision} state={state} onChoice={onChoice}
+              onSelectFeatures={(subset) => {
+                setState(s => ({ ...s, subset, applied: null }));
+                selectTab("export");
+              }} />
+          </TabPanel>
+        )}
+        {configured && (
           <TabPanel id="export" active={tab} visited={visited}>
             <ExportTab sessionId={state.sessionId} findings={findings} choices={state.choices}
-                       applied={state.applied} onApplied={onApplied} />
+                       applied={state.applied} onApplied={onApplied} subset={state.subset}
+                       onClear={() => setState(s => ({ ...s, subset: null, applied: null }))} />
           </TabPanel>
         )}
       </main>
+      <GroqChat />
     </div>
   );
 }

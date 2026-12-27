@@ -3,6 +3,7 @@ __pycache__/
 .venv/
 node_modules/
 .env
+.enc
 .claude/skills/
 design-system/
 .superpowers/

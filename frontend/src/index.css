@@ -86,7 +86,7 @@ p { margin: 0; }
 
 .stepper {
   list-style: none; margin: 0; padding: 0;
-  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-2);
+  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--space-2);
 }
 .step {
   width: 100%; display: flex; align-items: flex-start; gap: var(--space-3);

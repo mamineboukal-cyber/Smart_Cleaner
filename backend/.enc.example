@@ -1,0 +1,3 @@
+# Server only. This is a plain text file.
+GROQ_API_KEY=
+GROQ_MODEL=openai/gpt-oss-20b

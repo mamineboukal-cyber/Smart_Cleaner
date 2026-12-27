@@ -17,7 +17,7 @@ import pandas as pd
 from sklearn.preprocessing import PowerTransformer
 
 from app.findings import (
-    ADD_INDICATOR, CAP, CONSTANT, CONSTANT_FILL, ENCODING, MISSING_INDICATOR, FREQUENCY, MINMAX, ONEHOT, ORDINAL, ROBUST, SCALING, STANDARD, CONSTANT_MISSING, DATETIME, DROP_COLUMN, DROP_ROWS, EXTRACT, KEEP, LOG1P,
+    ADD_INDICATOR, AS_NUMERIC, CAP, CONSTANT, CONSTANT_FILL, ENCODING, MISSING_INDICATOR, FREQUENCY, MINMAX, ONEHOT, ORDINAL, ROBUST, SCALING, STANDARD, CONSTANT_MISSING, DATETIME, DROP_COLUMN, DROP_ROWS, EXTRACT, KEEP, LOG1P,
     MEAN, MEDIAN, MISSING, MODE, NONE, OUTLIERS, SKEWNESS, SQRT, YEO_JOHNSON,
 )
 from app.findings import Finding
@@ -36,8 +36,18 @@ NO_OP = (NONE, KEEP)
 PRE_STEPS = (MISSING, OUTLIERS, SKEWNESS)   # steps 3-5
 
 
+def _category_order(value) -> tuple:
+    """Numbers in numeric order (1, 2, 10), before text in alphabetical order. Sorting
+    everything as text would put 10 between 1 and 2 and scramble an ordinal code."""
+    try:
+        return (0, float(value), "")
+    except (TypeError, ValueError):
+        return (1, 0.0, str(value))
+
+
 class ColumnPipeline:
     def __init__(self, column: str, col_type: str, choices: dict[str, str]):
+        self.order = choices.get('_order')
         self.column = column
         self.col_type = col_type
         self.choices = {rule: opt for rule, opt in choices.items() if opt not in NO_OP}
@@ -131,9 +141,14 @@ class ColumnPipeline:
     # ---------- steps 6-7: encoding (categorical) and scaling (numeric) ----------
     def _fit_post(self, s: pd.Series) -> None:
         opt = self.choices.get(ENCODING)
-        if not self.numeric and opt in (ONEHOT, ORDINAL, FREQUENCY):
+        if not self.numeric and opt == AS_NUMERIC:
+            self._applied[ENCODING] = opt   # nothing to fit: the values are the codes
+        elif not self.numeric and opt in (ONEHOT, ORDINAL, FREQUENCY):
             non_null = s.dropna()
-            categories = sorted(non_null.unique().tolist(), key=str)
+            categories = sorted(non_null.unique().tolist(), key=_category_order)
+            if opt == ORDINAL and self.order is not None:
+                seen = set(categories)
+                categories = [v for v in self.order if v in seen]
             if opt == FREQUENCY:
                 freq = non_null.value_counts(normalize=True)
                 self.params[ENCODING] = {"frequencies": {k: float(v) for k, v in freq.items()}}
@@ -157,6 +172,8 @@ class ColumnPipeline:
 
     def _transform_post(self, s: pd.Series) -> pd.DataFrame:
         opt = self._applied.get(ENCODING)
+        if opt == AS_NUMERIC:
+            return pd.to_numeric(s, errors="coerce").astype(float).to_frame(self.column)
         if opt == ONEHOT:
             cats = self.params[ENCODING]["categories"]
             return pd.DataFrame({f"{self.column}_{c}": (s == c).astype("int64") for c in cats}, index=s.index)
@@ -285,6 +302,7 @@ class ApplyResult:
     applied: dict[str, dict[str, str]]           # column -> {rule: option actually applied}
     scaling_findings: dict[str, Finding] = field(default_factory=dict)
     rows_dropped_train: int = 0
+    sources: dict = field(default_factory=dict)
     constant_dropped: dict[str, str] = field(default_factory=dict)   # output column -> source column
 
 
@@ -316,6 +334,14 @@ def apply_all(split: SplitResult, types: dict[str, str], choices: dict[str, dict
     def parts(df: pd.DataFrame, is_train: bool) -> dict[str, pd.DataFrame]:
         return {c: p.transform(df, is_train) for c, p in pipelines.items()}
 
+    train_parts = parts(train, True)
+    sources = {}
+    for src, frame in train_parts.items():
+        for name in frame:
+            if name == target or name in sources:
+                raise ValueError(f"Duplicate output column {name}. Rename the source column.")
+            sources[name] = src
+
     def build(frames: dict[str, pd.DataFrame], df: pd.DataFrame) -> pd.DataFrame:
         out = pd.concat(frames.values(), axis=1) if frames else pd.DataFrame(index=df.index)
         out = out.drop(columns=list(constant))
@@ -323,7 +349,6 @@ def apply_all(split: SplitResult, types: dict[str, str], choices: dict[str, dict
             out[target] = df[target]
         return out
 
-    train_parts = parts(train, True)
     constant = constant_outputs(train_parts, choices)
 
     scaling_findings = {}
@@ -341,5 +366,5 @@ def apply_all(split: SplitResult, types: dict[str, str], choices: dict[str, dict
         applied={c: p.applied() for c, p in pipelines.items()},
         scaling_findings=scaling_findings,
         rows_dropped_train=len(to_drop),
-        constant_dropped=constant,
+        sources=sources, constant_dropped=constant,
     )

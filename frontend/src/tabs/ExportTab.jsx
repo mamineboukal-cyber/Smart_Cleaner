@@ -7,7 +7,7 @@ import ErrorAlert from "../components/ErrorAlert.jsx";
 import { fmtInt } from "../format.js";
 import { errorMessage, useLabels } from "../LabelsContext.jsx";
 
-export default function ExportTab({ sessionId, findings, choices, applied, onApplied }) {
+export default function ExportTab({ sessionId, findings, choices, applied, onApplied, subset, onClear }) {
   const t = useLabels();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
@@ -17,12 +17,12 @@ export default function ExportTab({ sessionId, findings, choices, applied, onApp
     setBusy(true);
     setError(null);
     try {
-      let res = await applyApi({ session_id: sessionId, choices });
+      let res = await applyApi({ session_id: sessionId, choices, subset: subset?.features, comparison_id: subset?.id });
       // The backend recomputes each scaling recommendation after the earlier steps.
       // Follow it where the user kept the recommendation, and apply once more, so the
       // screen and report.xlsx agree on what was recommended and what was applied.
-      const followed = followScaling(findings, choices, res.scaling);
-      if (followed.changed) res = await applyApi({ session_id: sessionId, choices: followed.choices });
+      const followed = subset ? { choices, changed: false } : followScaling(findings, choices, res.scaling);
+      if (followed.changed) res = await applyApi({ session_id: sessionId, choices: followed.choices, subset: subset?.features, comparison_id: subset?.id });
       onApplied(res, followed.choices);
     } catch (err) {
       setError(errorMessage(t, err));
@@ -39,17 +39,22 @@ export default function ExportTab({ sessionId, findings, choices, applied, onApp
     <section className="tab-panel" aria-labelledby="export-heading">
       <h2 id="export-heading">{t("ui.export.heading")}</h2>
       <p className="alert alert-info">{t("ui.export.leakage_note")}</p>
+      {subset && <div className="panel">
+        <h3>{t("ui.ml.subset")}</h3>
+        <p>{subset.features.join(" · ")}</p>
+        <button className="btn" disabled={busy} onClick={onClear}>{t("ui.ml.clear")}</button>
+      </div>}
       {error && <ErrorAlert message={error} onDismiss={() => setError(null)} />}
 
       <div className="panel">
         <h3>{t("ui.export.summary")}</h3>
-        <dl className="facts">
+        {!subset && <dl className="facts">
           <div><dt>{t("ui.export.recommended")}</dt><dd className="num-mono">{counts.recommended}</dd></div>
           <div><dt>{t("ui.export.changed")}</dt><dd className="num-mono">{counts.changed}</dd></div>
           <div><dt>{t("ui.export.none")}</dt><dd className="num-mono">{counts.none}</dd></div>
-          <div><dt>{t("ui.export.dropped")}</dt><dd className="num-mono">{counts.dropped.length}</dd></div>
-        </dl>
-        {counts.dropped.length > 0 && (
+          <div><dt>{t("ui.export.dropped")}</dt><dd className="num-mono">{!subset && counts.dropped.length}</dd></div>
+        </dl>}
+        {!subset && counts.dropped.length > 0 && (
           <p className="dropped-list">
             <span className="help">{t("ui.export.dropped_list")}</span>{" "}
             {counts.dropped.map((c) => <code key={c}>{c}</code>)}

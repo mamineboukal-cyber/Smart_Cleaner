@@ -4,7 +4,14 @@ Flow: /upload -> /configure (dedupe, split, findings on train) -> /eda, /finding
 -> /preview (per column) -> /apply -> /export (zip).
 """
 
+import uuid
+import hashlib
+import pandas as pd
+from copy import copy
 from typing import Literal
+from pydantic import Field
+from fastapi.responses import JSONResponse
+from app import features, experiments, tracking, pearson
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
@@ -39,22 +46,43 @@ class ConfigureRequest(BaseModel):
     session_id: str
     mode: Literal["supervised", "unsupervised"]
     target: str | None = None
+    task: Literal["classification","regression"] | None = None
     type_overrides: dict[str, str] = {}
 
 
 class PreviewRequest(BaseModel):
+    revision: str = ""
     session_id: str
     column: str
     choices: dict[str, str] = {}
 
 
 class ApplyRequest(BaseModel):
+    revision: str = ""
+    method: Literal["all","filter","wrapper","embedded"] = "all"
+    k: int | None = Field(None, ge=1)
     session_id: str
     choices: dict[str, dict[str, str]] = {}
 
 
-def _configured(sid: str) -> store.Session:
+class RunRequest(ApplyRequest):
+    models: list[Literal["linear","logistic","tree","forest","knn","xgb"]] = Field(min_length=1,max_length=5)
+    folds: int = Field(5,ge=2,le=10)
+    positive: str | None = None
+    neighbors: int = Field(5,ge=1)
+    depth: int | None = Field(None,ge=1,le=32)
+    trees: int = Field(100,ge=1,le=1000)
+
+
+@app.exception_handler(ValueError)
+async def invalid(request, exc):
+    return JSONResponse(status_code=400,content={"detail": str(exc)})
+
+
+def _configured(sid: str, revision="") -> store.Session:
     s = store.get(sid)
+    if revision and revision != s.revision:
+        raise HTTPException(409, "Configuration changed. Refresh the analysis.")
     if s.split is None:
         raise HTTPException(status_code=409, detail=t("error.not_configured"))
     return s
@@ -64,6 +92,7 @@ def _dataset_summary(s: store.Session) -> dict:
     sp = s.split
     return {
         "task": sp.task,
+        "classes": sorted(sp.train[s.target].astype(str).unique().tolist()) if sp.task == "classification" else [],
         "stratified": sp.stratified,
         "n_train": len(sp.train),
         "n_test": len(sp.test),
@@ -125,9 +154,16 @@ def configure(req: ConfigureRequest) -> dict:
         raise HTTPException(status_code=400, detail=t("error.invalid_type", type=", ".join(sorted(bad))))
     target = req.target if req.mode == "supervised" else None
 
+    if target and req.task == "regression" and not pd.api.types.is_numeric_dtype(s.raw[target]):
+        raise ValueError("Regression requires a numeric target.")
+    s = copy(s)
     s.types = apply_type_overrides(s.inferred_types, req.type_overrides)
     s.mode, s.target = req.mode, target
-    s.split = prepare_and_split(s.raw, req.mode, target)
+    s.split = prepare_and_split(s.raw, req.mode, target, override=req.task)
+    s.revision = uuid.uuid4().hex
+    s.dataset = hashlib.sha256(str(s.raw.columns.tolist()).encode()+pd.util.hash_pandas_object(s.raw).values.tobytes()).hexdigest()
+    s.pearson_recipe = {}
+    s.job, s.events, s.selection, s.download = {}, [], {}, ""
     # Shown in the EDA banner and the report's Dataset sheet, with the split warnings.
     s.split.warnings[:0] = [_mixed_dates_warning(s, col) for col in s.date_mixes
                             if s.types.get(col) == "datetime" or col in s.repairs]
@@ -136,7 +172,8 @@ def configure(req: ConfigureRequest) -> dict:
     s.baseline_auc = baseline_auc(s.split, s.types, target)
     s.split.warnings += learnability_warnings(s.split, target, s.baseline_auc)
     s.result, s.choices = None, {}
-    return _dataset_summary(s)
+    store.SESSIONS[req.session_id] = s
+    return {**_dataset_summary(s), "revision": s.revision}
 
 
 @app.get("/eda")
@@ -150,7 +187,7 @@ def eda(session_id: str) -> dict:
         columns.append({"name": col, "type": typ, "is_target": col == s.target,
                         "stats": stats, "chart": chart_data(train[col], typ)})
     numeric = [c for c in train.columns if s.types[c] == "numeric" and c != s.target]
-    return {"columns": columns, "correlation": correlation_matrix(train, numeric),
+    return {"catalog": features.catalog(s), "columns": columns, "correlation": correlation_matrix(train, numeric),
             "dataset": _dataset_summary(s)}
 
 
@@ -165,18 +202,122 @@ def preview(req: PreviewRequest) -> dict:
     s = _configured(req.session_id)
     if req.column not in s.split.train.columns or req.column == s.target:
         raise HTTPException(status_code=400, detail=t("error.unknown_column", column=req.column))
-    return preview_column(s.split.train, req.column, s.types[req.column], req.choices)
+    return preview_column(s.split.train, req.column, s.types[req.column], features.resolve(s, req.column, req.choices))
+
+
+class ChatMessage(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=4000)
+
+
+class ChatRequest(BaseModel):
+    messages: list[ChatMessage] = Field(min_length=1, max_length=12)
+
+
+@app.post("/chat")
+def chat(req: ChatRequest):
+    return features.chat([msg.model_dump() for msg in req.messages])
+
+
+@app.post("/advice")
+def advice(req: PreviewRequest):
+    return features.advise(_configured(req.session_id,req.revision),req.column,req.choices)
+
+
+@app.post("/selection")
+def selection(req: ApplyRequest):
+    s = _configured(req.session_id,req.revision)
+    if not s.target:
+        raise ValueError("Choose a target first.")
+    r,_ = features.prepare(s,req,features.training_split(s))
+    return features.select(r,s.target,s.split.task,req.method,req.k)
+
+
+class PearsonRequest(BaseModel):
+    session_id: str
+    revision: str
+    positive: str | None = None
+    folds: int = Field(5, ge=2, le=10)
+    choices: dict[str, dict[str, str]] = {}
+
+
+@app.post("/pearson")
+def pearson_search(req: PearsonRequest):
+    s = _configured(req.session_id, req.revision)
+    if not s.target:
+        raise ValueError("Choose a supervised target.")
+    dropped, orders = [], {}
+    for col, opts in req.choices.items():
+        if col == s.target or col not in s.types:
+            continue
+        if "drop_column" in opts.values():
+            dropped.append(col)
+        elif opts.get("encoding") == "ordinal":
+            orders[col] = list(map(str, features.resolve(s, col, opts)["_order"]))
+    train = s.split.train.drop(columns=dropped)
+    categorical = [c for c in train if s.types[c] == "categorical"]
+    result = pearson.run(train, s.target, req.positive, req.folds, orders, categorical, s.split.task)
+    result["id"] = uuid.uuid4().hex
+    result["run"] = tracking.save_pearson(s, result, req.positive, dropped, orders)
+    s.pearson_recipe = dict(id=result["id"], model=result["winner"], categorical=categorical,
+                            features=result["best"][result["winner"]]["features"], orders=orders)
+    s.events.append(result["log"])
+    return result
+
+
+@app.post("/compare")
+def compare(req: RunRequest):
+    return experiments.start(_configured(req.session_id,req.revision),req)
+
+
+@app.get("/comparison")
+def comparison(session_id: str, revision: str):
+    return dict(_configured(session_id,revision).job)
+
+
+@app.get("/history")
+def history(session_id: str):
+    return tracking.history(_configured(session_id))
+
+
+@app.get("/log")
+def log(session_id: str):
+    return Response("\n".join(_configured(session_id).events)+"\n",media_type="text/plain",
+                    headers={"Content-Disposition":"attachment; filename=log.txt"})
+
+
+class ExportRequest(ApplyRequest):
+    comparison_id: str | None = None
+    subset: list[str] | None = Field(None, min_length=1)
 
 
 @app.post("/apply")
-def apply(req: ApplyRequest) -> dict:
-    s = _configured(req.session_id)
-    choices = {c: v for c, v in req.choices.items() if c in s.types and c != s.target}
-    s.choices = choices
-    s.result = apply_all(s.split, s.types, choices, s.target)
-    r = s.result
+def apply(req: ExportRequest) -> dict:
+    s = _configured(req.session_id, req.revision)
+    extra = {}
+    if req.comparison_id or req.subset:
+        recipe = s.pearson_recipe
+        if (not recipe or req.comparison_id != recipe["id"]
+                or req.subset != recipe["features"] or req.method != "all"):
+            raise HTTPException(409, "Selection changed. Select the latest comparison again.")
+        r = pearson.export_inputs(s.split, s.target, recipe)
+        choices = {c: {"_order": recipe["orders"][c]} for c in req.subset if c in recipe["orders"]}
+        extra["Pearson"] = [dict(source=c, output=k, model=recipe["model"]) for k,c in r.sources.items()]
+    else:
+        r, choices = features.prepare(s, req, s.split)
+    if req.method != "all":
+        if not s.target:
+            raise ValueError("Select a target first.")
+        rows = features.select(r, s.target, s.split.task, req.method, req.k)
+        extra["Selection"] = [dict(method=req.method, **item) for item in rows]
+    orders = [dict(column=c, code=i, label=str(v)) for c,opt in choices.items()
+              for i,v in enumerate(opt.get("_order", []))]
+    if orders:
+        extra["Ordinal"] = orders
+    s.selection, s.result, s.choices = extra, r, choices
+    s.download = uuid.uuid4().hex
     n_out = r.train.shape[1] - (1 if s.target is not None else 0)
-    return {"n_train": len(r.train), "n_test": len(r.test), "n_columns_out": n_out,
+    return {"download": s.download, "n_train": len(r.train), "n_test": len(r.test), "n_columns_out": n_out,
             "rows_dropped_train": r.rows_dropped_train, "applied": r.applied,
             "constant_dropped": r.constant_dropped,
             # Scaling recommendation recomputed after each column's earlier steps (as in the report).
@@ -184,15 +325,15 @@ def apply(req: ApplyRequest) -> dict:
 
 
 @app.get("/export")
-def export(session_id: str) -> Response:
+def export(session_id: str, token: str = '') -> Response:
     s = _configured(session_id)
-    if s.result is None:
+    if s.result is None or (token and token != s.download):
         raise HTTPException(status_code=409, detail=t("error.not_applied"))
-    meta = {"filename": s.filename, "mode": s.mode, "target": s.target, "sheet": s.sheet,
+    meta = {"extra": s.selection, "filename": s.filename, "mode": s.mode, "target": s.target, "sheet": s.sheet,
             "baseline_auc": s.baseline_auc}
     report = build_report(meta, s.split, s.stats, s.types, s.findings, s.result)
     return Response(
-        content=build_zip(s.result, report),
+        content=build_zip(s.result, report, s.events),
         media_type="application/zip",
         headers={"Content-Disposition": "attachment; filename=smart_cleaner_export.zip"},
     )

@@ -8,7 +8,7 @@ values, because those steps change the outlier share it decides on.
 import pandas as pd
 
 from app.findings import (
-    DROP_COLUMN, ENCODING, FREQUENCY, MINMAX, NONE, ONEHOT, ORDINAL, ROBUST, SCALING, STANDARD,
+    AS_NUMERIC, DROP_COLUMN, ENCODING, FREQUENCY, MINMAX, NONE, ONEHOT, ORDINAL, ROBUST, SCALING, STANDARD,
     Finding,
 )
 from app.i18n import t
@@ -16,12 +16,35 @@ from app.rules.context import alternatives
 
 ONEHOT_MAX_CATEGORIES = 10   # beyond 10, one-hot adds too many sparse columns
 ROBUST_MIN_OUTLIER_PCT = 5   # > 5% outliers -> RobustScaler
+ORDERED_MIN_LEVELS = 3       # a gap-free integer range of >= 3 levels is an ordered scale (2 levels: no order to lose)
+
+
+def integer_range(s: pd.Series) -> tuple[int, int] | None:
+    """(min, max) when the non-null values are integers covering every value from min
+    to max (a 1-10 score, a 1-3 class), with at least ``ORDERED_MIN_LEVELS`` levels; else None."""
+    if pd.api.types.is_bool_dtype(s):
+        return None
+    values = pd.to_numeric(s.dropna(), errors="coerce")
+    if values.empty or values.isna().any() or not (values == values.round()).all():
+        return None
+    levels = values.nunique()
+    lo, hi = int(values.min()), int(values.max())
+    if levels < ORDERED_MIN_LEVELS or hi - lo + 1 != levels:
+        return None
+    return lo, hi
 
 
 def check_encoding(s: pd.Series, ctx) -> Finding | None:
     if ctx.col_type != "categorical":
         return None
     n = ctx.stats["n_unique"]
+    bounds = integer_range(s)
+    if bounds is not None:
+        # One-hot would split an ordered scale into unrelated columns and lose the order.
+        lo, hi = bounds
+        reason = t("reason.encoding.as_numeric", n_unique=n, min=lo, max=hi, max_minus_one=hi - 1)
+        return Finding(str(s.name), ENCODING, {"n_unique": n, "min": lo, "max": hi}, AS_NUMERIC, reason,
+                       alternatives(AS_NUMERIC, ORDINAL, ONEHOT, FREQUENCY, DROP_COLUMN))
     rec = ONEHOT if n <= ONEHOT_MAX_CATEGORIES else FREQUENCY
     reason = t(f"reason.encoding.{rec}", n_unique=n, threshold=ONEHOT_MAX_CATEGORIES)
     return Finding(str(s.name), ENCODING, {"n_unique": n}, rec, reason,

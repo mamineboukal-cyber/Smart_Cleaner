@@ -8,3 +8,6 @@ openpyxl
 python-multipart
 pytest
 httpx
+python-dotenv
+mlflow>=3,<4
+xgboost>=3,<4

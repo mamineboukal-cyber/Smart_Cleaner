@@ -139,6 +139,8 @@ def build_report(meta: dict, split: SplitResult, stats: dict[str, dict], types: 
         t("report.sheet.features"): _features_sheet(stats, types, findings, result),
         t("report.sheet.correlations"): _correlations_sheet(findings, result),
     }
+    for title, rows in meta.get("extra", {}).items():
+        sheets[title] = pd.DataFrame(rows)
     feature_widths = [COLUMN_WIDTHS["column"], COLUMN_WIDTHS["type"], *[11] * len(STAT_KEYS),
                       *[COLUMN_WIDTHS[c] for c in WRAP_COLUMNS], COLUMN_WIDTHS["match"]]
     wrap_headers = {t(f"report.features.{c}") for c in WRAP_COLUMNS} | {t("report.dataset.value")}
@@ -151,14 +153,20 @@ def build_report(meta: dict, split: SplitResult, stats: dict[str, dict], types: 
     with pd.ExcelWriter(buf, engine="openpyxl") as writer:
         for name, df in sheets.items():
             df.to_excel(writer, sheet_name=name, index=False)
-            _format(writer.sheets[name], widths[name], wrap_headers)
+            _format(writer.sheets[name], widths.get(name,[32]*len(df.columns)), wrap_headers)
+            for row in writer.sheets[name]:
+                for cell in row:
+                    if cell.data_type == "f":
+                        cell.data_type = "s"
     return buf.getvalue()
 
 
-def build_zip(result: ApplyResult, report_bytes: bytes) -> bytes:
+def build_zip(result: ApplyResult, report_bytes: bytes, events=()) -> bytes:
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("train.csv", result.train.to_csv(index=False))
         z.writestr("test.csv", result.test.to_csv(index=False))
         z.writestr("report.xlsx", report_bytes)
+        if events:
+            z.writestr("log.txt", "\n".join(events)+"\n")
     return buf.getvalue()

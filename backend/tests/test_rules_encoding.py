@@ -61,3 +61,32 @@ def test_scaling_recomputed_after_capping_changes_recommendation():
     _, _, lo, hi = iqr_fences(s)  # exact fences, as the cap transformer uses (stats are rounded)
     capped = s.clip(lo, hi)
     assert check_scaling(capped, ctx_for(capped, "numeric")).recommendation == "standard"
+
+
+ORDERED_OPTIONS = ["as_numeric", "ordinal", "onehot", "frequency", "drop_column"]
+
+
+def test_integer_range_kept_as_numeric_with_onehot_as_alternative():
+    s = pd.Series(list(range(1, 11)) * 20)    # a 1-10 score: inferred categorical (<= 10 distinct ints)
+    f = check_encoding(s, ctx_for(s, "categorical"))
+    assert f.recommendation == "as_numeric"
+    assert [a.option for a in f.alternatives] == ORDERED_OPTIONS
+    assert "1" in f.reason and "10" in f.reason
+    assert f.stats == {"n_unique": 10, "min": 1, "max": 10}
+
+
+def test_integer_range_detected_with_missing_values_and_float_storage():
+    s = pd.Series([1.0, 2.0, 3.0, 4.0, np.nan] * 10)   # NaN makes pandas store ints as floats
+    assert check_encoding(s, ctx_for(s, "categorical")).recommendation == "as_numeric"
+
+
+def test_not_a_range_stays_onehot():
+    cases = {
+        "gap": pd.Series([1, 2, 5] * 10),
+        "two levels": pd.Series([0, 1] * 10),
+        "non-integers": pd.Series([0.5, 1.5, 2.5] * 10),
+        "text": pd.Series(["a", "b", "c"] * 10),
+        "booleans": pd.Series([True, False] * 10),
+    }
+    for name, s in cases.items():
+        assert check_encoding(s, ctx_for(s, "categorical")).recommendation == "onehot", name

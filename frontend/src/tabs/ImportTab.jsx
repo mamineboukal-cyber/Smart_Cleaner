@@ -16,6 +16,7 @@ export default function ImportTab({ upload, onUploaded, onAnalysed }) {
   const [error, setError] = useState(null);
   const [mode, setMode] = useState("supervised");
   const [target, setTarget] = useState("");
+  const [task, setTask] = useState("");
   const [overrides, setOverrides] = useState({});
 
   async function send(f, sheet) {
@@ -24,6 +25,7 @@ export default function ImportTab({ upload, onUploaded, onAnalysed }) {
     try {
       const res = await uploadFile(f, sheet);
       setTarget("");
+      setTask("");
       setOverrides({});
       onUploaded(res);
     } catch (err) {
@@ -47,7 +49,8 @@ export default function ImportTab({ upload, onUploaded, onAnalysed }) {
       const type_overrides = Object.fromEntries(
         Object.entries(overrides).filter(([col, typ]) => typ !== upload.types[col]));
       const config = await configure({
-        session_id: upload.session_id, mode, target: mode === "supervised" ? target : null, type_overrides });
+        session_id: upload.session_id, mode, target: mode === "supervised" ? target : null,
+        task: mode === "supervised" && task ? task : null, type_overrides });
       const [eda, { findings }] = await Promise.all([getEda(upload.session_id), getFindings(upload.session_id)]);
       onAnalysed({ config, eda, findings });
     } catch (err) {
@@ -105,6 +108,12 @@ export default function ImportTab({ upload, onUploaded, onAnalysed }) {
                   <select id="target" value={target} onChange={(e) => setTarget(e.target.value)}>
                     <option value="">{t("ui.import.target_placeholder")}</option>
                     {upload.columns.map((c) => <option key={c} value={c}>{c}</option>)}
+                  </select>
+                  <label htmlFor="task">{t("ui.ml.task")}</label>
+                  <select id="task" value={task} onChange={e => setTask(e.target.value)}>
+                    <option value="">{t("ui.ml.auto")}</option>
+                    <option value="classification">{t("ui.ml.classification")}</option>
+                    <option value="regression">{t("ui.ml.regression")}</option>
                   </select>
                 </div>
               )}

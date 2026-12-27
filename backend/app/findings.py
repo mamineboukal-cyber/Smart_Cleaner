@@ -51,6 +51,7 @@ EXTRACT = "extract"
 REMOVE = "remove"
 CLASS_WEIGHT_BALANCED = "class_weight_balanced"
 ADD_INDICATOR = "add_indicator"
+AS_NUMERIC = "as_numeric"
 
 
 @dataclass
