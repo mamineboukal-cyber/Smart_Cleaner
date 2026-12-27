@@ -90,7 +90,7 @@ export default function ColumnCard({ sessionId, column, findings, choices, recom
         {error && <ErrorAlert message={error} onDismiss={() => setError(null)} />}
         {stale && <p className="alert alert-warn" role="status">{t("ui.prep.preview_stale")}</p>}
         {result && (
-          <PreviewResult data={result.data} column={column} afterIndex={afterIndex}
+          <PreviewResult data={result.data} afterIndex={afterIndex}
                          setAfterIndex={setAfterIndex} faded={stale} />
         )}
       </section>
@@ -98,7 +98,7 @@ export default function ColumnCard({ sessionId, column, findings, choices, recom
   );
 }
 
-function PreviewResult({ data, column, afterIndex, setAfterIndex, faded }) {
+function PreviewResult({ data, afterIndex, setAfterIndex, faded }) {
   const t = useLabels();
   const after = data.after[afterIndex];
   const dash = t("ui.missing_value");

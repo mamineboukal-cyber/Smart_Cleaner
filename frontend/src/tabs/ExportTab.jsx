@@ -65,7 +65,7 @@ export default function ExportTab({ sessionId, findings, choices, applied, onApp
             {busy ? t("ui.export.applying") : t("ui.export.apply")}
           </button>
           {applied
-            ? <a className="btn btn-primary" href={exportUrl(sessionId)} download>{t("ui.export.download")}</a>
+            ? <a className="btn btn-primary" href={exportUrl(sessionId, applied.download)} download>{t("ui.export.download")}</a>
             : <button type="button" className="btn" disabled>{t("ui.export.download")}</button>}
           {!applied && <p className="help">{t("ui.export.apply_first")}</p>}
         </div>

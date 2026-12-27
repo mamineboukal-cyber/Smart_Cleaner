@@ -9,6 +9,19 @@ import ErrorAlert from "../components/ErrorAlert.jsx";
 
 const TYPES = ["numeric", "categorical", "datetime"];
 
+function sampleFile() {
+  const records = Array.from({ length: 120 }, (_, i) => {
+    const tenure = (i * 17) % 61;
+    const visits = (i * 13) % 23;
+    const plan = ["Basic", "Plus", "Pro"][i % 3];
+    const spend = i % 14 ? 15 + (i * 7) % 80 : "";
+    const tickets = i % 6;
+    const churn = Number((visits < 7 && tickets >= 2) || tenure < 5 || i % 19 === 0);
+    return [tenure, visits, plan, spend, tickets, churn].join(",");
+  });
+  return new File([["months,visits,plan,spend,tickets,churn", ...records].join("\n")], "churn.csv", { type: "text/csv" });
+}
+
 export default function ImportTab({ upload, onUploaded, onAnalysed }) {
   const t = useLabels();
   const [file, setFile] = useState(null);
@@ -65,6 +78,7 @@ export default function ImportTab({ upload, onUploaded, onAnalysed }) {
   return (
     <section className="tab-panel" aria-labelledby="import-heading">
       <h2 id="import-heading">{t("ui.import.heading")}</h2>
+      {!upload && <p className="tab-intro">{t("ui.import.empty")}</p>}
       {error && <ErrorAlert message={error} onDismiss={() => setError(null)} />}
 
       <form className="import-grid" onSubmit={analyse}>
@@ -126,7 +140,6 @@ export default function ImportTab({ upload, onUploaded, onAnalysed }) {
               </div>
             </>
           )}
-          {!upload && busy == null && <p className="empty">{t("ui.import.empty")}</p>}
         </div>
 
         {upload && (
@@ -167,6 +180,13 @@ export default function ImportTab({ upload, onUploaded, onAnalysed }) {
             </div>
           </div>
         )}
+        {!upload && <div className="panel sample-card">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+            <rect x="2" y="3" width="20" height="18" rx="3" /><path d="M2 9h20M2 15h20M9 9v12"/>
+          </svg>
+          <div><strong>{t("ui.import.sample")}</strong><p className="help">{t("ui.import.description")}</p></div>
+          <button type="button" disabled={!!busy} className="btn" onClick={() => onFile(sampleFile())}>{t("ui.import.demo")}</button>
+        </div>}
       </form>
     </section>
   );

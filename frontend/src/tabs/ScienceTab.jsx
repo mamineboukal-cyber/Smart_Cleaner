@@ -69,7 +69,7 @@ function History({ sessionId }) {
   </section>;
 }
 
-function Diagnostics({ result }) {
+export function Diagnostics({ result }) {
   const t = useLabels();
   const { rows, winner, classes, best, metric, stability, folds } = result;
   const [model, setModel] = useState(winner);

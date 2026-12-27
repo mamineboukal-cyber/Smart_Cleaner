@@ -69,10 +69,17 @@ export default function DropZone({ onFile, disabled, file }) {
 
 function UploadIcon() {
   return (
-    <svg className="dropzone-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none"
-         stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M12 15V4m0 0l-4 4m4-4l4 4" />
-      <path d="M4 15v3a2 2 0 002 2h12a2 2 0 002-2v-3" />
+    <svg className="dropzone-art" viewBox="0 0 152 110" aria-hidden="true" fill="none" strokeLinecap="round" strokeLinejoin="round">
+      <ellipse cx="76" cy="96" rx="51" ry="6" fill="#e2e4fa"/>
+      <g strokeWidth="1.6" stroke="#9f9ae9">
+        <rect x="30" y="19" width="62" height="70" rx="7" transform="rotate(-16 61 54)" fill="#dedcff"/>
+        <rect x="64" y="17" width="58" height="70" rx="7" transform="rotate(13 93 52)" fill="#c6efe8" stroke="#69bdb3"/>
+        <rect x="44" y="9" width="64" height="80" rx="8" fill="white"/>
+        <path d="M55 25h26M55 33h38" strokeWidth="4" stroke="#bdb9f7"/>
+        <path d="M55 47h42v28H55zM55 56h42M55 65h42M69 47v28M83 47v28" stroke="#c4c9e8"/>
+      </g>
+      <circle cx="100" cy="77" r="21" fill="#5844dd" stroke="white" strokeWidth="3"/>
+      <path d="M100 86V68m-7 7 7-7 7 7" stroke="white" strokeWidth="3"/>
     </svg>
   );
 }

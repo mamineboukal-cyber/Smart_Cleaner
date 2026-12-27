@@ -10,9 +10,9 @@ MESSAGES: dict[str, str] = {
     # A "<key>_one" entry is the singular form, used by the frontend when n == 1.
     # --- UI: tabs ---
     "ui.tab.import": "Import",
-    "ui.tab.eda": "Exploratory analysis",
-    "ui.tab.preprocessing": "Preprocessing & cleaning",
-    "ui.tab.export": "Execute & export",
+    "ui.tab.eda": "Explore",
+    "ui.tab.preprocessing": "Clean",
+    "ui.tab.export": "Export",
     "ui.tab.science": "Data science & ML",
     "ui.ml.status": "Ordinal encoding · Pearson",
     "ui.ml.title": "Pearson feature selection",
@@ -69,7 +69,7 @@ MESSAGES: dict[str, str] = {
     "ui.other": "Other",
     # --- UI: app shell and steps ---
     "ui.app.title": "Smart Cleaner",
-    "ui.app.subtitle": "Prepare a dataset for machine learning, one justified step at a time.",
+    "ui.app.subtitle": "Data workspace",
     "ui.app.steps": "Workflow steps",
     "ui.step.locked": "Analyse a file on the Import step first.",
     "ui.step.no_file": "No file yet",
@@ -84,7 +84,7 @@ MESSAGES: dict[str, str] = {
     "ui.dismiss": "Dismiss",
     "ui.missing_value": "–",
     # --- UI: Import tab ---
-    "ui.import.heading": "Import and configure",
+    "ui.import.heading": "Import your dataset",
     "ui.import.file": "Dataset file",
     "ui.import.file_help": "CSV or Excel (.xlsx). Separators and decimal commas are detected automatically.",
     "ui.import.drop_title": "Drag and drop your file here",
@@ -112,7 +112,12 @@ MESSAGES: dict[str, str] = {
     "ui.import.analyse": "Analyse",
     "ui.import.analysing": "Analysing…",
     "ui.import.need_target": "Select a target column to analyse in supervised mode.",
-    "ui.import.empty": "Choose a CSV or Excel file to start.",
+    "ui.workspace": "Workflow",
+    "ui.local": "Local workspace",
+    "ui.import.demo": "Try sample data",
+    "ui.import.sample": "Customer churn",
+    "ui.import.description": "120 synthetic records · 6 columns",
+    "ui.import.empty": "Start with a file, then choose how to prepare it.",
     # --- UI: shared vocabulary ---
     "ui.type.numeric": "Numeric",
     "ui.type.categorical": "Categorical",

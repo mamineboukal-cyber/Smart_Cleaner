@@ -1,0 +1,31 @@
+import { expect, test } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
+import GroqChat from "./components/GroqChat.jsx";
+import ImportTab from "./tabs/ImportTab.jsx";
+import ScienceTab, { Diagnostics } from "./tabs/ScienceTab.jsx";
+
+test("chat and import render without a dataset or API key", () => {
+  const html = renderToStaticMarkup(<><ImportTab /><GroqChat /></>);
+  expect(html).toContain("ui.import.demo");
+  expect(html).toContain("ui.chat.ask");
+  expect(html).toContain('aria-controls="groq"');
+});
+
+test("only binary tasks need a positive class", () => {
+  for (const classes of [[], ["N", "Y"], ["a", "b", "c"]]) {
+    const state = { choices: {}, config: { task: classes.length ? "classification" : "regression", classes }, eda: { catalog: {} } };
+    const html = renderToStaticMarkup(<ScienceTab state={state} />);
+    expect(html.includes("ui.ml.positive")).toBe(classes.length === 2);
+    expect(html).toContain("ui.ml.run");
+  }
+});
+
+test("diagnostics show fold counts and classification matrix", () => {
+  const row = { k: 3, mean: { KNN: 1 }, scores: { KNN: [1,1] }, matrices: { KNN: [[3,0],[0,4]] } };
+  const result = { rows: [row], winner: "KNN", classes: ["no","yes"], best: { KNN: { iteration: 0, features: ["x","y","z"] } },
+    metric: "F2", stability: { x: 2, y: 1, z: 2 }, folds: 2 };
+  const html = renderToStaticMarkup(<Diagnostics result={result} />);
+  expect(html).toContain("1/2");
+  expect(html).toContain("ui.ml.matrix");
+  expect(html).toContain("yes");
+});

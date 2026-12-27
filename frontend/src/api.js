@@ -44,4 +44,4 @@ export const preview = (body) => postJson("/preview", body);
 export const apply = (body) => postJson("/apply", body);
 export const pearson = (body) => postJson("/pearson", body);
 export const advice = (body) => postJson("/advice", body);
-export const exportUrl = (sid) => `${API}/export?session_id=${encodeURIComponent(sid)}`;
+export const exportUrl = (sid, token) => `${API}/export?session_id=${encodeURIComponent(sid)}&token=${encodeURIComponent(token)}`;

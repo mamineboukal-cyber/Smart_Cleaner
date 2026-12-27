@@ -1,17 +1,18 @@
 // Holds the whole session state and workflow steps.
 // Steps after Import stay locked until /configure succeeds.
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { NetworkError, getLabels } from "./api.js";
 import { defaultChoices, followScaling, setChoice } from "./choices.js";
 import { fmtInt } from "./format.js";
 import { LabelsContext, useLabels } from "./LabelsContext.jsx";
 import Logo from "./components/Logo.jsx";
 import GroqChat from "./components/GroqChat.jsx";
-import EdaTab from "./tabs/EdaTab.jsx";
+import "./workspace.css";
 import ScienceTab from "./tabs/ScienceTab.jsx";
 import ExportTab from "./tabs/ExportTab.jsx";
 import ImportTab from "./tabs/ImportTab.jsx";
-import PreprocessingTab from "./tabs/PreprocessingTab.jsx";
+const EdaTab = lazy(() => import("./tabs/EdaTab.jsx"));
+const PreprocessingTab = lazy(() => import("./tabs/PreprocessingTab.jsx"));
 
 // The single exception to "all text comes from i18n.py": when the backend is
 // unreachable, the labels themselves cannot be loaded.
@@ -26,7 +27,6 @@ export default function App() {
   const [labelsError, setLabelsError] = useState(null);
 
   const loadLabels = useCallback(() => {
-    setLabelsError(null);
     getLabels().then(setLabels).catch(setLabelsError);
   }, []);
   useEffect(loadLabels, [loadLabels]);
@@ -34,7 +34,7 @@ export default function App() {
   if (!labels) {
     return (
       <LabelsContext.Provider value={{}}>
-        <main className="boot">{labelsError && <BootError err={labelsError} onRetry={loadLabels} />}</main>
+        <main className="boot">{labelsError && <BootError err={labelsError} onRetry={() => { setLabelsError(null); loadLabels(); }} />}</main>
       </LabelsContext.Provider>
     );
   }
@@ -65,6 +65,7 @@ function Workspace() {
 
   const selectTab = useCallback((id) => {
     setTab(id);
+    window.scrollTo(0, 0);
     setVisited((v) => (v.has(id) ? v : new Set(v).add(id)));
     // Plotly sizes charts on window resize; a tab that was hidden needs one nudge.
     requestAnimationFrame(() => window.dispatchEvent(new Event("resize")));
@@ -128,10 +129,16 @@ function Workspace() {
             <h1>{t("ui.app.title")}</h1>
             <p>{t("ui.app.subtitle")}</p>
           </div>
+          <p className="rail-caption">{t("ui.workspace")}</p>
           <Stepper steps={steps} active={tab} onSelect={selectTab} />
+          <span className="local-tag">{t("ui.local")}</span>
         </div>
       </header>
       <main className="page" id="main">
+        <div className="crumb">{t("ui.workspace")} <span aria-hidden="true">/</span>
+          <strong>{steps.find(step => step.id === tab).label}</strong>
+          {state.upload && <span className="file-tag">{state.upload.filename}</span>}
+        </div>
         <TabPanel id="import" active={tab} visited={visited}>
           <ImportTab upload={state.upload} onUploaded={onUploaded} onAnalysed={onAnalysed} />
         </TabPanel>
@@ -182,7 +189,9 @@ function withScaling(findings, scaling) {
 
 function TabPanel({ id, active, visited, children }) {
   if (!visited.has(id)) return null;
-  return <div role="tabpanel" id={`panel-${id}`} hidden={active !== id}>{children}</div>;
+  return <div role="tabpanel" id={`panel-${id}`} hidden={active !== id}>
+    <Suspense fallback={<progress />}>{children}</Suspense>
+  </div>;
 }
 
 function Stepper({ steps, active, onSelect }) {
