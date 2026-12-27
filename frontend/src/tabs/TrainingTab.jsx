@@ -20,6 +20,7 @@ function TrainingForm({ state, onSaved }) {
     e.preventDefault();
     const form = new FormData(e.currentTarget);
     const request = { session_id: sessionId, revision: config.revision, choices, models, method, derived,
+      balancing: form.get("balancing") || "none",
       tune: form.has("tune"), intercept: form.has("intercept"), positive: form.get("positive") };
     for (const key of ["folds", "depth", "trees", "neighbors", "regularization", "k"]) {
       if (form.has(key)) request[key] = Number(form.get(key));
@@ -51,6 +52,13 @@ function TrainingForm({ state, onSaved }) {
         {binary && <label>{t("ui.ml.positive")}<select name="positive" defaultValue={config.classes[1]}>
           {config.classes.map(c => <option key={c}>{c}</option>)}</select></label>}
         <label>{t("ui.ml.folds")}<input name="folds" type="number" required min="2" max="10" defaultValue="5" /></label>
+        {config.task === "classification" && <label>{t("ui.train.balancing")}
+          <select name="balancing" defaultValue="none" aria-describedby="balance-help">
+            <option value="none">{t("ui.train.noneBalancing")}</option>
+            <option value="smote">{t("ui.train.smote")}</option>
+            <option value="smotenc">{t("ui.train.smotenc")}</option>
+          </select>
+        </label>}
         {(models.includes("tree") || models.includes("forest")) && <label>{t("ui.train.depth")}
           <input name="depth" type="number" required min="1" max="32" defaultValue="8" /></label>}
         {models.includes("forest") && <label>{t("ui.train.trees")}
@@ -64,6 +72,7 @@ function TrainingForm({ state, onSaved }) {
         </select></label>
         {method !== "all" && <label>{t("ui.train.k")}<input type="number" name="k" required min="1" defaultValue="3" /></label>}
       </div>
+      {config.task === "classification" && <p id="balance-help" className="help">{t("ui.train.balanceHelp")}</p>}
       {models.includes("linear") && <label><input type="checkbox" name="intercept" defaultChecked /> {t("ui.train.intercept")}</label>}
       <label><input type="checkbox" name="tune" defaultChecked /> {t("ui.train.tune")}</label>
       {fields.length > 0 && <details>
@@ -219,6 +228,8 @@ export default function TrainingTab({ state, onRun, onGuide }) {
         <select aria-label={t("ui.train.saved")} value={active.id} onChange={e => { setSelected(e.target.value); setStatus(""); }}>
           {saved.map(m => <option key={m.id} value={m.id}>{pretty(m.target)} · {t("ui.train."+m.model)} · {new Date(m.time * 1000).toLocaleString()}</option>)}
         </select>
+        {active.config?.balancing && active.config.balancing !== "none" &&
+          <p className="help">{t("ui.train.synthetic", {method:active.config.balancing.toUpperCase(), count:active.synthetic_rows})}</p>}
         <Predictor key={active.id} model={active} onGuide={onGuide} />
       </> : <p className="help">{t("ui.train.empty")}</p>}
     </section>

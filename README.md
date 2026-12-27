@@ -15,6 +15,10 @@ It is generic: nothing is tied to one dataset. The tests run the full flow on ir
 
 ## Training and prediction
 
+For imbalanced classification, open **Train & predict → Class balancing**. Leave it off for a reference run. Choose **SMOTE** for numeric predictors or **SMOTENC** for mixed numeric and categorical predictors. Each fold needs at least two training examples per class. Compare F2 on the same folds.
+
+Balancing runs after feature selection on each training fold and again on the final training partition. It never changes validation rows, held-out data, exports or prediction inputs. Saved results show the synthetic row count. Existing environments should reinstall `backend/requirements.txt` before restarting the API.
+
 Choose a supervised target, review **Clean**, then open **Train & predict**. Select decision tree, random forest, KNN, logistic regression for classification or linear regression for regression. Add numeric sums, differences, products or ratios before fitting. Zero denominators become missing values filled with the training median.
 
 Training uses the Clean settings and its own optional filter, recursive elimination or forest importance selection. Pearson export is separate. Each fold fits preprocessing and selection on its training partition. Tuning compares two configurations per algorithm using the same folds. The winner maximizes binary or macro F2, or minimizes regression RMSE. Scores are validation estimates. The test partition stays separate.

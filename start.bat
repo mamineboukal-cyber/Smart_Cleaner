@@ -13,6 +13,10 @@ if not exist "backend\.venv\Scripts\python.exe" (
         pause
         exit /b 1
     )
+)
+backend\.venv\Scripts\python -c "import imblearn" >nul 2>&1
+if errorlevel 1 (
+    backend\.venv\Scripts\python -m ensurepip --default-pip
     backend\.venv\Scripts\python -m pip install -r backend\requirements.txt
     if errorlevel 1 (
         echo Installing the backend requirements failed.

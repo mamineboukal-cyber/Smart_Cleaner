@@ -102,6 +102,7 @@ def save_training(info):
         rid = client.create_run(eid, run_name="Training " + info["model"]).info.run_id
         for key in ("model", "target", "task", "folds", "metric", "id"):
             client.log_param(rid, key, info[key])
+        client.log_param(rid, "balancing", info.get("config", {}).get("balancing", "none"))
         for step, trial in enumerate(info["trials"]):
             client.log_metric(rid, "validation_" + info["metric"].replace(" ", "_"), trial["score"], step=step)
         client.log_dict(rid, dict(info, method="Training", run=rid), "result.json")

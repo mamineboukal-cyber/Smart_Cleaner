@@ -267,6 +267,7 @@ def pearson_search(req: PearsonRequest):
 
 
 class TrainingRequest(RunRequest):
+    balancing: Literal["none", "smote", "smotenc"] = "none"
     revision: str = Field(min_length=1)
     models: list[Literal["linear", "logistic", "tree", "forest", "knn"]] = Field(min_length=1, max_length=4)
     tune: bool = True

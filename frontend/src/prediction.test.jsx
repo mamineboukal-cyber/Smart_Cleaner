@@ -3,7 +3,17 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { Reply } from "./components/GroqChat.jsx";
 import { Performance } from "./components/PredictionHelp.jsx";
 import { pretty, unit, formValues } from "./predictionFields.js";
-import { PredictionField } from "./tabs/TrainingTab.jsx";
+import TrainingTab, { PredictionField } from "./tabs/TrainingTab.jsx";
+
+test("only classification offers balancing, off by default", () => {
+  const render = task => renderToStaticMarkup(<TrainingTab state={{config:{task, classes:[], predictors:[]}}} />);
+  const html = render("classification");
+  expect(html).toContain('name="balancing"');
+  expect(html).toMatch(/<option value="none" selected/);
+  expect(html).toContain('value="smote"');
+  expect(html).toContain('value="smotenc"');
+  expect(render("regression")).not.toContain('name="balancing"');
+});
 
 test("chat displays Markdown tables and code without external images or raw HTML", () => {
   const text = "| Input | Value |\n| --- | --- |\n| **Age** | 25 |\n\n```json\n{}\n```\n\n![x](https://example.org)\n\n<script>bad()</script>";

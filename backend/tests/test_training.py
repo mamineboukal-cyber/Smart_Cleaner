@@ -48,6 +48,12 @@ def test_train_reload_and_predict(client, task, model):
     assert client.post("/predict", json=query).status_code == 400
 
 
+def test_regression_rejects_balancing(client):
+    request = dict(**setup(client, "regression"), models=["tree"], balancing="smote")
+    response = client.post("/train", json=request)
+    assert response.status_code == 400 and "classification" in response.text
+
+
 def test_guided_example_is_scoped_and_validated(client, monkeypatch):
     import json
     monkeypatch.setenv("GROQ_API_KEY", "fixture")

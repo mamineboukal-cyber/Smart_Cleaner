@@ -17,7 +17,7 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 from threadpoolctl import threadpool_limits
 
-from app import experiments, features, tracking
+from app import balancing, experiments, features, tracking
 
 ROOT = Path(__file__).resolve().parents[2] / "data" / "models"
 
@@ -144,6 +144,8 @@ def train(s, req):
     s, req = prepare_session(s, req)
     frame = s.split.train
     cls = s.split.task == "classification"
+    if not cls and req.balancing != "none":
+        raise ValueError("Class balancing is available for classification only.")
     labels = frame[s.target].astype(str) if cls else frame[s.target].astype(float)
     binary = cls and labels.nunique() == 2
     if cls and (labels.nunique() < 2 or binary and req.positive not in set(labels)):
@@ -163,6 +165,7 @@ def train(s, req):
             truth = labels.iloc[val]
             constant = y.mode().iloc[0] if cls else y.mean()
             baseline.append(validation_score(metric, truth, [constant] * len(val), req.positive))
+            x, y = balancing.resample(req.balancing, r, x, y)
             for row in trials:
                 if row["model"] == "knn" and row["params"]["n_neighbors"] > len(x):
                     raise ValueError("Reduce the neighbor count for this dataset.")
@@ -174,6 +177,8 @@ def train(s, req):
         trials.sort(key=lambda row: row["score"], reverse=cls)
         best = trials[0]
         r, x, y = transform(s, req, features.training_split(s))
+        original_count = len(x)
+        x, y = balancing.resample(req.balancing, r, x, y)
         model = fit_candidate(req, best["model"], best["params"], x, y, cls)
 
     used = {r.sources[c] for c in x.columns}
@@ -187,6 +192,7 @@ def train(s, req):
                 task=s.split.task, model=best["model"], score=best["score"], metric=metric,
                 folds=count, inputs=inputs, trials=trials, columns=x.columns.tolist(),
                 baseline=float(np.mean(baseline)),
+                synthetic_rows=len(x) - original_count,
                 config=req.model_dump(exclude={"session_id", "revision"}))
     info["run"] = tracking.save_training(info)
     register(info, dict(inputs=inputs, pipes=pipes, formulas=formulas, columns=x.columns.tolist(),

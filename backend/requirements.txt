@@ -4,6 +4,7 @@ pandas
 numpy
 scipy
 scikit-learn
+imbalanced-learn>=0.14.2,<0.15
 openpyxl
 python-multipart
 pytest
