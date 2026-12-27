@@ -174,7 +174,7 @@ def configure(req: ConfigureRequest) -> dict:
     s.split.warnings += learnability_warnings(s.split, target, s.baseline_auc)
     s.result, s.choices = None, {}
     store.SESSIONS[req.session_id] = s
-    return {**_dataset_summary(s), "revision": s.revision}
+    return {**_dataset_summary(s), "revision": s.revision, "dataset": s.dataset, "target": target}
 
 
 @app.get("/eda")
@@ -283,6 +283,13 @@ def train(req: TrainingRequest):
 @app.get("/models")
 def models():
     return training.list_models()
+
+
+@app.get("/models/{model_id}/options")
+def model_options(model_id: str):
+    if len(model_id) != 32 or any(c not in "0123456789abcdef" for c in model_id):
+        raise HTTPException(404, "Unknown saved model.")
+    return training.input_options(model_id)
 
 
 @app.post("/predict")

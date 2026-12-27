@@ -175,12 +175,31 @@ def train(s, req):
     return info
 
 
-def predict(req):
-    path = ROOT / (req.model_id + ".joblib")
+def load_bundle(model_id):
+    path = ROOT / (model_id + ".joblib")
     if not path.is_file() or not path.with_suffix(".json").is_file():
         raise HTTPException(404, "Unknown saved model.")
     # Server-generated IDs only. Never deserialize a file supplied by the client.
-    bundle = joblib.load(path)
+    return joblib.load(path)
+
+
+def input_options(model_id):
+    """Read the fitted encoders, including those in models saved before the UI update."""
+    bundle = load_bundle(model_id)
+    options = {}
+    for name in bundle["inputs"]:
+        pipe = bundle["pipes"].get(name)
+        if pipe is None:
+            continue
+        enc = pipe.params.get("encoding", {})
+        labels = enc.get("categories", enc.get("frequencies", {}).keys())
+        if 0 < len(labels) <= 200:
+            options[name] = [v.item() if isinstance(v, np.generic) else v for v in labels]
+    return options
+
+
+def predict(req):
+    bundle = load_bundle(req.model_id)
     inputs = bundle["inputs"]
     for i, row in enumerate(req.rows, 1):
         if set(row) != set(inputs):

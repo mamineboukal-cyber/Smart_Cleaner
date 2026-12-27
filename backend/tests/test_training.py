@@ -34,6 +34,8 @@ def test_train_reload_and_predict(client, task, model):
     scores = [r["score"] for r in info["trials"]]
     assert info["score"] == (min if task == "regression" else max)(scores)
     assert client.get("/models").json()[0]["id"] == info["id"]
+    assert client.get(f"/models/{info['id']}/options").json()["city"] == ["A", "B"]
+    assert client.get("/models/invalid/options").status_code == 404
     query = dict(model_id=info["id"], rows=[dict(x=2, z=0, city="new"), dict(x=6, z=2, city="A")])
     result = client.post("/predict", json=query)
     assert result.status_code == 200, result.text

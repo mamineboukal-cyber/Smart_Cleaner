@@ -20,4 +20,6 @@ Select **Load runs** to retrieve saved Pearson summaries for the uploaded datase
 
 For optional ordinal advice, copy `backend/.env.example` to `backend/.env` if missing and set `GROQ_API_KEY`. Environment variables take precedence. This ignored file stores plain text. **Ask Groq** sends the selected column name and distinct training labels to Groq. Review and confirm the order before use. Manual ordering works without a key.
 
-The Groq assistant sends the latest eleven chat messages only when you press Send. It does not automatically transmit the dataset. Chat history stays in memory until cleared or reloaded.
+Open **Groq** from any tab. By default Send includes up to eleven recent chat messages. Expand **Preview dataset summary** to review training statistics for up to 16 columns and five recent validation results. Opting in sends only that snapshot and your next question. The assistant excludes that exchange from subsequent requests. Closing the panel cancels unsent consent. Row values and category lists are excluded from this summary. The separate ordinal advice action shares labels as described above.
+
+Use **Dashboard → Compare runs** to inspect saved results for the current dataset and target. The score difference is shown only for matching metrics, fold counts and, for binary F2, positive classes. Review feature sets and preprocessing before interpreting differences.

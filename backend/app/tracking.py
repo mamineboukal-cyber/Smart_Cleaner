@@ -55,6 +55,7 @@ def save_pearson(s, result, positive, dropped, orders):
     import logging
     rid = None
     summary = dict(id=result["id"], time=time.time(), model=result["winner"], method="Pearson",
+                   positive=positive, dataset=s.dataset,
                    target=s.target, task=s.split.task, folds=result["folds"], metric=result["metric"],
                    **result["best"][result["winner"]])
     s.history.append(summary)
@@ -137,6 +138,7 @@ def history(s):
                             top = max(rows, key=lambda r: (r["mean"][model], -r["k"]))
                             row = dict(id=rid, run=rid, time=run.info.start_time/1000, method="Pearson",
                                        model=model, target=params["target"], metric="F2", folds=params["folds"],
+                                       positive=params.get("positive"),
                                        features=top["features"], score=top["mean"][model])
                         else:
                             continue

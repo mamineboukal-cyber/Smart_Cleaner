@@ -7,6 +7,7 @@ import Plotly from "plotly.js-dist-min";
 import createPlotlyComponent from "react-plotly.js/factory";
 import { fmt } from "../format.js";
 import { useLabels } from "../LabelsContext.jsx";
+import { useSyncExternalStore } from "react";
 import { CHART, DIVERGING } from "../theme.js";
 
 const createPlot = createPlotlyComponent.default ?? createPlotlyComponent;
@@ -18,24 +19,35 @@ const TONE = { before: CHART.before, after: CHART.after };
 const CONFIG_SMALL = { displaylogo: false, responsive: true, displayModeBar: false };
 const CONFIG_LARGE = { displaylogo: false, responsive: true, modeBarButtonsToRemove: ["select2d", "lasso2d"] };
 
-function baseLayout(height) {
+function subscribe(listener) {
+  window.addEventListener("sc-theme", listener);
+  return () => window.removeEventListener("sc-theme", listener);
+}
+const isDark = () => document.documentElement.dataset.theme === "dark";
+function usePalette() {
+  const dark = useSyncExternalStore(subscribe, isDark, () => false);
+  return dark ? { ...CHART, ink:"#fafaff", ink2:"#cbd4ec", grid:"#35405c", axis:"#506080",
+    numeric:"#a698ff", categorical:"#55d5be", surface:"#1c243b" } : CHART;
+}
+
+function baseLayout(height, palette) {
   return {
     height,
     autosize: true,
     margin: { l: 52, r: 12, t: 8, b: 40 },
     paper_bgcolor: "rgba(0,0,0,0)",
     plot_bgcolor: "rgba(0,0,0,0)",
-    font: { family: CHART.font, size: 11, color: CHART.ink2 },
-    hoverlabel: { bgcolor: CHART.surface, bordercolor: CHART.axis, font: { family: CHART.font, color: CHART.ink, size: 12 } },
+    font: { family: palette.font, size: 11, color: palette.ink2 },
+    hoverlabel: { bgcolor: palette.surface, bordercolor: palette.axis, font: { family: palette.font, color: palette.ink, size: 12 } },
     bargap: 0,
     barcornerradius: 3,
     showlegend: false,
   };
 }
 
-const axis = (extra = {}) => ({
-  gridcolor: CHART.grid, linecolor: CHART.axis, zeroline: false, tickcolor: CHART.axis, automargin: true,
-  title: { font: { size: 11, color: CHART.ink2 }, standoff: 6, ...extra.title }, ...extra,
+const axes = palette => (extra = {}) => ({
+  gridcolor: palette.grid, linecolor: palette.axis, zeroline: false, tickcolor: palette.axis, automargin: true,
+  title: { font: { size: 11, color: palette.ink2 }, standoff: 6, ...extra.title }, ...extra,
 });
 
 const DAY_MS = 86_400_000;
@@ -52,6 +64,8 @@ const truncate = (s) => (s.length > MAX_LABEL ? `${s.slice(0, MAX_LABEL - 1)}…
  * (categories) or a note (kind "unique": almost every value distinct), from {kind, ...}. */
 export default function Chart({ chart, height = 220, tone = "default" }) {
   const t = useLabels();
+  const palette = usePalette();
+  const axis = axes(palette);
   const rows = t("ui.chart.rows");
 
   // Almost every value is unique: a top-values chart would be a row of invisible bars.
@@ -73,12 +87,12 @@ export default function Chart({ chart, height = 220, tone = "default" }) {
     const ranges = counts.map((_, i) => `[${label(edges[i])}, ${label(edges[i + 1])}${i === counts.length - 1 ? "]" : ")"}`);
     const data = [{
       type: "bar", x, y: counts, width, customdata: ranges.map((r, i) => [r, fmt(counts[i])]),
-      marker: { color: TONE[tone] ?? CHART.numeric, line: { color: CHART.surface, width: 1 } }, // 1px gap between bins
+      marker: { color: TONE[tone] ?? palette.numeric, line: { color: palette.surface, width: 1 } }, // 1px gap between bins
       hovertemplate: `%{customdata[0]}<br>${rows}: %{customdata[1]}<extra></extra>`,
     }];
     const xaxis = axis({ showgrid: false, ...(isDate && { type: "date" }),
                          ...(chart.x_label && { title: { text: chart.x_label } }) });
-    const layout = { ...baseLayout(height), xaxis, yaxis: axis({ title: { text: rows } }) };
+    const layout = { ...baseLayout(height, palette), xaxis, yaxis: axis({ title: { text: rows } }) };
     return <Plot data={data} layout={layout} config={CONFIG_SMALL} useResizeHandler className="plot" />;
   }
 
@@ -89,16 +103,16 @@ export default function Chart({ chart, height = 220, tone = "default" }) {
   const data = [{
     type: "bar", orientation: "h", x: chart.counts, y: labels.map(truncate),
     customdata: labels.map((l, i) => [l, fmt(chart.counts[i])]),
-    marker: { color: TONE[tone] ?? CHART.categorical, line: { color: CHART.surface, width: 2 } },
+    marker: { color: TONE[tone] ?? palette.categorical, line: { color: palette.surface, width: 2 } },
     hovertemplate: `%{customdata[0]}<br>${rows}: %{customdata[1]}<extra></extra>`,
     // Few bars: label each with its count, so a rare class (e.g. 72 frauds) stays readable.
     ...(labels.length <= 8 && {
       text: chart.counts.map((c) => fmt(c)), textposition: "outside", cliponaxis: false,
-      textfont: { size: 11, color: CHART.ink2 },
+      textfont: { size: 11, color: palette.ink2 },
     }),
   }];
   const layout = {
-    ...baseLayout(h),
+    ...baseLayout(h, palette),
     bargap: 0.25,
     margin: { l: 8, r: 12, t: 8, b: 40 },
     xaxis: axis({ title: { text: rows } }),
@@ -110,6 +124,8 @@ export default function Chart({ chart, height = 220, tone = "default" }) {
 /** Correlation heatmap: diverging scale fixed at [-1, 1] so colours are comparable across datasets. */
 export function Heatmap({ columns, matrix }) {
   const t = useLabels();
+  const palette = usePalette();
+  const axis = axes(palette);
   const n = columns.length;
   const showText = n <= 12;
   const size = Math.min(860, 120 + n * (showText ? 44 : 24));
@@ -121,7 +137,7 @@ export function Heatmap({ columns, matrix }) {
     hovertemplate: `%{y} × %{x}<br>${t("ui.chart.r")}: %{z:.3f}<extra></extra>`,
   }];
   const layout = {
-    ...baseLayout(size),
+    ...baseLayout(size, palette),
     margin: { l: 8, r: 8, t: 8, b: 8 },
     xaxis: axis({ showgrid: false, linecolor: "rgba(0,0,0,0)", tickangle: n > 8 ? -45 : 0, constrain: "domain" }),
     yaxis: axis({ showgrid: false, linecolor: "rgba(0,0,0,0)", autorange: "reversed", scaleanchor: "x", constrain: "domain" }),

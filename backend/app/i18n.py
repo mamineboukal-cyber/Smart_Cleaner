@@ -10,7 +10,29 @@ MESSAGES: dict[str, str] = {
     # A "<key>_one" entry is the singular form, used by the frontend when n == 1.
     # --- UI: tabs ---
     "ui.tab.import": "Import",
-    "ui.tab.eda": "Explore",
+    "ui.tab.eda": "Dashboard",
+    "ui.dash.dark": "Dark mode",
+    "ui.dash.light": "Light mode",
+    "ui.dash.choose": "Select a value",
+    "ui.dash.preview": "Preview dataset summary",
+    "ui.dash.attached": "Summary attached · review",
+    "ui.dash.share": "Share this summary with Groq once",
+    "ui.dash.runs": "Compare runs",
+    "ui.dash.run": "Run",
+    "ui.dash.offline": "Some saved runs may be unavailable.",
+    "ui.dash.empty": "Train a model or run Pearson selection to see validation scores here.",
+    "ui.dash.delta": "Run 1 minus run 2 · {metric} {delta}",
+    "ui.dash.different": "Metrics, folds or positive classes differ. Compare these results separately.",
+    "ui.dash.complete": "Training cells filled",
+    "ui.dash.missing": "Columns with gaps",
+    "ui.dash.overview": "Overview",
+    "ui.dash.columns": "Column stats",
+    "ui.dash.distributions": "Distributions",
+    "ui.dash.correlation": "Correlation",
+    "ui.dash.search": "Find a column",
+    "ui.dash.only": "Missing values only",
+    "ui.dash.noMatches": "No columns match these filters.",
+    "ui.dash.clean": "All training cells have values.",
     "ui.tab.preprocessing": "Clean",
     "ui.tab.export": "Export",
     "ui.tab.science": "Data science & ML",
@@ -80,7 +102,7 @@ MESSAGES: dict[str, str] = {
     "ui.chat.q3": "What does F2 tell me?",
     "ui.chat.ask": "Ask Groq…",
     "ui.chat.send": "Send message",
-    "ui.chat.privacy": "Chat sends only recent messages to Groq. Keep private data out of messages.",
+    "ui.chat.privacy": "Groq receives recent messages or your question with the optional summary. No raw rows are attached.",
     "ui.chat.you": "You",
     "ui.chat.wait": "Groq is thinking…",
     "ui.ml.positive": "Positive class",
@@ -226,7 +248,7 @@ MESSAGES: dict[str, str] = {
         "so a chart of the most frequent values would show nothing useful."
     ),
     # --- UI: EDA tab ---
-    "ui.eda.heading": "Exploratory analysis",
+    "ui.eda.heading": "Dataset dashboard",
     "ui.eda.intro": (
         "Every figure here is computed on the train split (80%), the same rows the transformations "
         "will be fitted on. Duplicates were removed before the split."

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { chatPayload } from "../insights.js";
 import { chat } from "../api.js";
 import { errorMessage, useLabels } from "../LabelsContext.jsx";
 
@@ -8,8 +9,9 @@ function Spark() {
   </svg>;
 }
 
-export default function GroqChat() {
+export default function GroqChat({ attachment }) {
   const t = useLabels();
+  const [shared, setShared] = useState("");
   const [open, setOpen] = useState(false);
   const [messages, setMessages] = useState([]);
   const [draft, setDraft] = useState("");
@@ -22,6 +24,10 @@ export default function GroqChat() {
     if (log.current) log.current.scrollTop = log.current.scrollHeight;
   }, [messages, busy, open]);
 
+  useEffect(() => {
+    if (open) input.current?.focus();
+  }, [open]);
+
   async function send(e) {
     e.preventDefault();
     if (!draft.trim() || busy) return;
@@ -31,8 +37,9 @@ export default function GroqChat() {
     setDraft("");
     setMessages(next);
     try {
-      const { reply } = await chat(next.slice(-11));
-      setMessages([...next, { role: "assistant", content: reply }]);
+      const { reply } = await chat(chatPayload(next, shared));
+      setMessages([...next, { role: "assistant", content: reply, privateContext: !!shared }]);
+      setShared("");
     } catch (err) {
       setError(errorMessage(t, err));
       setMessages(messages);
@@ -44,17 +51,18 @@ export default function GroqChat() {
   }
 
   function close() {
+    setShared("");
     setOpen(false);
     toggle.current?.focus();
   }
 
   return <>
     <button ref={toggle} className="chat-toggle btn btn-primary" aria-expanded={open} aria-controls="groq"
-      onClick={() => setOpen(!open)}><Spark />Groq</button>
+      onClick={() => open ? close() : setOpen(true)}><Spark />Groq</button>
     <aside id="groq" className={"groq" + (open ? " mobile-open" : "")} aria-label={t("ui.chat.title")}
       onKeyDown={e => { if (e.key === "Escape" && open) close(); }}>
       <div className="chat-head"><span className="spark"><Spark /></span><h2>{t("ui.chat.title")}</h2>
-        <button className="btn btn-quiet clear" disabled={busy} onClick={() => { setMessages([]); setError(""); setDraft(""); }}>{t("ui.chat.clear")}</button>
+        <button className="btn btn-quiet clear" disabled={busy} onClick={() => { setShared(""); setMessages([]); setError(""); setDraft(""); }}>{t("ui.chat.clear")}</button>
         <button className="btn chat-close" onClick={close} aria-label={t("ui.dismiss")}>×</button>
       </div>
       <div ref={log} role="log" className="chat-log">
@@ -69,6 +77,11 @@ export default function GroqChat() {
         {error && <p className="alert alert-error" role="alert">{error}</p>}
       </div>
       <form className="composer" onSubmit={send}>
+        {attachment && <details className="share-summary">
+          <summary>{t(shared ? "ui.dash.attached" : "ui.dash.preview")}</summary>
+          <pre>{JSON.stringify(JSON.parse(shared || attachment), null, 2)}</pre>
+          <label><input type="checkbox" disabled={busy} checked={!!shared} onChange={e => setShared(e.target.checked ? attachment : "")} /> {t("ui.dash.share")}</label>
+        </details>}
         <div><textarea ref={input} rows={2} maxLength={4000} value={draft} readOnly={busy}
           placeholder={t("ui.chat.ask")} aria-label={t("ui.chat.ask")} onChange={e => setDraft(e.target.value)}
           onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) send(e); }} />

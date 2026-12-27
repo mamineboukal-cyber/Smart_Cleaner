@@ -8,6 +8,8 @@ import { LabelsContext, useLabels } from "./LabelsContext.jsx";
 import Logo from "./components/Logo.jsx";
 import GroqChat from "./components/GroqChat.jsx";
 import "./workspace.css";
+import { getHistory, listModels } from "./api.js";
+import { mergeRuns, summaryFor } from "./insights.js";
 import ScienceTab from "./tabs/ScienceTab.jsx";
 import TrainingTab from "./tabs/TrainingTab.jsx";
 import ExportTab from "./tabs/ExportTab.jsx";
@@ -58,11 +60,38 @@ function BootError({ err, onRetry }) {
 function Workspace() {
   const t = useLabels();
   const [state, setState] = useState(EMPTY);
+  const [dark, setDark] = useState(() => localStorage.getItem("sc.theme") === "dark");
+  useEffect(() => {
+    document.documentElement.dataset.theme = dark ? "dark" : "light";
+    localStorage.setItem("sc.theme", dark ? "dark" : "light");
+    window.dispatchEvent(new Event("sc-theme"));
+  }, [dark]);
   const [tab, setTab] = useState("import");
   // Tabs stay mounted once visited (so their local state survives switching);
   // a new analysis clears the list so the later tabs start fresh.
   const [visited, setVisited] = useState(() => new Set(["import"]));
   const configured = state.config != null;
+  const { config, sessionId } = state;
+  const [archive, setArchive] = useState(null);
+  const [refresh, setRefresh] = useState(0);
+  useEffect(() => {
+    if (!config?.task) return;
+    let active = true;
+    Promise.allSettled([getHistory(sessionId), listModels()]).then(([history, models]) => {
+      if (!active) return;
+      const rows = mergeRuns(config, history.value?.rows || [], models.value || []);
+      setArchive({revision:config.revision, rows,
+        offline:history.status === "rejected" || history.value?.offline || models.status === "rejected"});
+    });
+    return () => { active = false; };
+  }, [config, sessionId, refresh]);
+  const current = archive?.revision === config?.revision ? archive : null;
+  const runs = useMemo(() => [...new Map([...(current?.rows || []), ...(state.runs || [])]
+    .map(r => [r.id, r])).values()].sort((a,b) => b.time - a.time), [current, state.runs]);
+  const attachment = useMemo(() => summaryFor(state.eda, runs), [state.eda, runs]);
+  const onRun = row => setState(s => s.config?.revision === config.revision
+    ? { ...s, runs:[{...row, method:row.method || "Training", features:row.features || row.columns || [],
+      positive:row.config?.positive ?? row.positive}, ...(s.runs || [])] } : s);
 
   const selectTab = useCallback((id) => {
     setTab(id);
@@ -79,7 +108,7 @@ function Workspace() {
   }, []);
 
   const onAnalysed = useCallback(({ config, eda, findings }) => {
-    setState((s) => ({ ...s, config, eda, findings, choices: defaultChoices(findings), scaling: {}, applied: null, subset: null }));
+    setState((s) => ({ ...s, config, eda, runs: [], findings, choices: defaultChoices(findings), scaling: {}, applied: null, subset: null }));
     setVisited(new Set(["import"]));
     selectTab("eda");
   }, [selectTab]);
@@ -129,24 +158,29 @@ function Workspace() {
           <div className="brand">
             <Logo />
             <h1>{t("ui.app.title")}</h1>
-            <p>{t("ui.app.subtitle")}</p>
+
           </div>
-          <p className="rail-caption">{t("ui.workspace")}</p>
+          <div className="tools">
+            {state.upload && <span className="file-tag">{state.upload.filename}</span>}
+            <button className="btn theme-button" aria-pressed={dark} onClick={() => setDark(!dark)}>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                {dark ? <><circle cx="12" cy="12" r="4"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2"/></> : <path d="M20 15A9 9 0 0 1 9 3a9 9 0 1 0 11 12Z"/>}
+              </svg>{t(dark ? "ui.dash.light" : "ui.dash.dark")}
+            </button>
+          </div>
           <Stepper steps={steps} active={tab} onSelect={selectTab} />
-          <span className="local-tag">{t("ui.local")}</span>
+
         </div>
       </header>
       <main className="page" id="main">
-        <div className="crumb">{t("ui.workspace")} <span aria-hidden="true">/</span>
-          <strong>{steps.find(step => step.id === tab).label}</strong>
-          {state.upload && <span className="file-tag">{state.upload.filename}</span>}
-        </div>
+
         <TabPanel id="import" active={tab} visited={visited}>
           <ImportTab upload={state.upload} onUploaded={onUploaded} onAnalysed={onAnalysed} />
         </TabPanel>
         {configured && (
           <TabPanel id="eda" active={tab} visited={visited}>
-            <EdaTab eda={state.eda} findings={state.findings} upload={state.upload} />
+            <EdaTab key={config.revision} runs={runs} offline={current?.offline}
+              refresh={() => setRefresh(i => i + 1)} onTrain={() => selectTab("training")} eda={state.eda} findings={state.findings} upload={state.upload} />
           </TabPanel>
         )}
         {configured && (
@@ -158,7 +192,7 @@ function Workspace() {
         )}
         {configured && (
           <TabPanel id="science" active={tab} visited={visited}>
-            <ScienceTab key={state.config.revision} state={state} onChoice={onChoice}
+            <ScienceTab onRun={onRun} key={state.config.revision} state={state} onChoice={onChoice}
               onSelectFeatures={(subset) => {
                 setState(s => ({ ...s, subset, applied: null }));
                 selectTab("export");
@@ -166,7 +200,7 @@ function Workspace() {
           </TabPanel>
         )}
         <TabPanel id="training" active={tab} visited={visited}>
-          <TrainingTab key={state.config?.revision || "saved"} state={state} />
+          <TrainingTab onRun={onRun} key={state.config?.revision || "saved"} state={state} />
         </TabPanel>
         {configured && (
           <TabPanel id="export" active={tab} visited={visited}>
@@ -176,7 +210,7 @@ function Workspace() {
           </TabPanel>
         )}
       </main>
-      <GroqChat />
+      <GroqChat key={config?.revision || sessionId || "empty"} attachment={attachment} />
     </div>
   );
 }

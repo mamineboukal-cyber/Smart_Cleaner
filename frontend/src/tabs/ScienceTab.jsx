@@ -121,7 +121,7 @@ function Results({ result, onSelectFeatures }) {
   </>;
 }
 
-function Search({ request, task, classes, choices, onSelectFeatures }) {
+function Search({ request, task, classes, choices, onSelectFeatures, onRun }) {
   const t = useLabels();
   const [positive, setPositive] = useState(classes[1]);
   const [folds, setFolds] = useState(5);
@@ -134,7 +134,10 @@ function Search({ request, task, classes, choices, onSelectFeatures }) {
     setError("");
     setResult(null);
     try {
-      setResult(await pearson({ ...request, choices, positive, folds }));
+      const data = await pearson({ ...request, choices, positive, folds });
+      setResult(data);
+      onRun?.({id:data.id, time:Date.now()/1000, model:data.winner, method:"Pearson", positive,
+        metric:data.metric, folds:data.folds, ...data.best[data.winner]});
     } catch (err) {
       setError(errorMessage(t, err));
     } finally {
@@ -161,7 +164,7 @@ function Search({ request, task, classes, choices, onSelectFeatures }) {
   </section>;
 }
 
-export default function ScienceTab({ state, onChoice, onSelectFeatures }) {
+export default function ScienceTab({ state, onChoice, onSelectFeatures, onRun }) {
   const t = useLabels();
   const { choices, sessionId, config, eda } = state;
   const request = { session_id: sessionId, revision: config.revision };
@@ -177,7 +180,7 @@ export default function ScienceTab({ state, onChoice, onSelectFeatures }) {
       </select></label>
       <Ordering key={column} column={column} labels={eda.catalog[column].labels} choices={choices[column] || {}} request={request} onChoice={onChoice} />
     </details>}
-    <Search task={config.task} key={JSON.stringify(choices)} request={request} choices={choices} classes={config.classes} onSelectFeatures={onSelectFeatures} />
+    <Search onRun={onRun} task={config.task} key={JSON.stringify(choices)} request={request} choices={choices} classes={config.classes} onSelectFeatures={onSelectFeatures} />
     {config.task && <History sessionId={sessionId} />}
   </div>;
 }

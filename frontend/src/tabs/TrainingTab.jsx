@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { listModels, predict, train } from "../api.js";
+import { getModelOptions, listModels, predict, train } from "../api.js";
 import { errorMessage, useLabels } from "../LabelsContext.jsx";
 
 function TrainingForm({ state, onSaved }) {
@@ -83,16 +83,38 @@ function TrainingForm({ state, onSaved }) {
   </form>;
 }
 
+export function PredictionField({ name, type, index, options }) {
+  const t = useLabels();
+  return <label>{name}{options?.length
+    ? <select name={"v"+index} required defaultValue="">
+        <option value="" disabled>{t("ui.dash.choose")}</option>
+        {options.map((v,i) => <option key={i} value={i}>{String(v)}</option>)}
+      </select>
+    : <input name={"v"+index} type={type} step={type === "number" ? "any" : undefined} required />}</label>;
+}
+
 export function Predictor({ model }) {
   const t = useLabels();
   const [answer, setAnswer] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [options, setOptions] = useState(null);
+  useEffect(() => {
+    let active = true;
+    getModelOptions(model.id).then(values => {
+      if (active) setOptions(new Map(Object.entries(values)));
+    }).catch(err => {
+      if (active) { setError(err.message); setOptions(new Map()); }
+    });
+    return () => { active = false; };
+  }, [model.id]);
   async function submit(e) {
     e.preventDefault();
     const data = new FormData(e.currentTarget);
-    const row = Object.fromEntries(Object.entries(model.inputs).map(([key,type], i) =>
-      [key, type === "number" ? Number(data.get("v"+i)) : data.get("v"+i)]));
+    const row = Object.fromEntries(Object.entries(model.inputs).map(([key,type], i) => {
+      const v = data.get("v"+i);
+      return [key, options.has(key) ? options.get(key)[Number(v)] : type === "number" ? Number(v) : v];
+    }));
     setBusy(true);
     setError("");
     setAnswer(null);
@@ -119,9 +141,9 @@ export function Predictor({ model }) {
     </details>
     <form className="train-form" onSubmit={submit} onChange={() => setAnswer(null)}>
       <p className="help">{t("ui.train.inputs")}</p>
-      <fieldset disabled={busy} className="model-fields">{Object.entries(model.inputs).map(([name,type],i) =>
-        <label key={name}>{name}<input name={"v"+i} type={type} step={type === "number" ? "any" : undefined} required /></label>)}</fieldset>
-      <button className="btn btn-primary" disabled={busy}>{t(busy ? "ui.ml.wait" : "ui.train.predict")}</button>
+      <fieldset disabled={busy || !options} className="model-fields">{Object.entries(model.inputs).map(([name,type],i) =>
+        <PredictionField key={name} name={name} type={type} index={i} options={options?.get(name)} />)}</fieldset>
+      <button className="btn btn-primary" disabled={busy || !options}>{t(busy ? "ui.ml.wait" : "ui.train.predict")}</button>
       {error && <p className="alert alert-error" role="alert">{error}</p>}
       {answer && <div role="status" className="prediction">
         <strong>{t("ui.train.output")} · {answer.predictions[0]}</strong>
@@ -131,7 +153,7 @@ export function Predictor({ model }) {
   </>;
 }
 
-export default function TrainingTab({ state }) {
+export default function TrainingTab({ state, onRun }) {
   const t = useLabels();
   const [saved, setSaved] = useState([]);
   const [selected, setSelected] = useState("");
@@ -148,6 +170,7 @@ export default function TrainingTab({ state }) {
   }, [refresh]);
   const active = saved.find(m => m.id === selected) || saved[0];
   function onSaved(info) {
+    onRun?.(info);
     setSaved(rows => [info, ...rows]);
     setSelected(info.id);
     setRefresh(v => v + 1);
