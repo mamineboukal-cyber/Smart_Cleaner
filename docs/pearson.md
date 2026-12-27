@@ -18,6 +18,6 @@ The search compares a balanced random forest with 100 trees, a balanced decision
 
 Select **Load runs** to retrieve saved Pearson summaries for the uploaded dataset. MLflow records iterations, parameters and artifacts under `data/experiments`. From the project root with the backend environment active, run `mlflow ui --backend-store-uri sqlite:///data/experiments/runs.db`.
 
-For optional ordinal advice, copy `backend/.enc.example` to `backend/.enc` if missing and set `GROQ_API_KEY`. Environment variables take precedence. This ignored file stores plain text. **Ask Groq** sends the selected column name and distinct training labels to Groq. Review and confirm the order before use. Manual ordering works without a key.
+For optional ordinal advice, copy `backend/.env.example` to `backend/.env` if missing and set `GROQ_API_KEY`. Environment variables take precedence. This ignored file stores plain text. **Ask Groq** sends the selected column name and distinct training labels to Groq. Review and confirm the order before use. Manual ordering works without a key.
 
 The Groq assistant sends the latest eleven chat messages only when you press Send. It does not automatically transmit the dataset. Chat history stays in memory until cleared or reloaded.

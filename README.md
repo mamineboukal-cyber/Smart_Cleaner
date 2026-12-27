@@ -9,7 +9,27 @@ It is generic: nothing is tied to one dataset. The tests run the full flow on ir
 1. **Import:** upload a CSV (`,` or `;` separator, European decimals supported) or an Excel file and pick the sheet. Choose supervised (with a target column) or unsupervised. You can correct the inferred column types.
 2. **EDA:** types, statistics, missing values, outliers, distributions and a correlation heatmap, all computed on the training split.
 3. **Preprocessing:** each column shows its anomalies, the recommended transformation with its reason, and every alternative with its trade-off. Accept it, pick another, or choose "none". A before/after preview is available per column.
-4. **Export:** apply the choices and download a zip.
+4. **Data science & ML** supports [ordinal advice and Pearson feature selection](docs/pearson.md).
+5. **Train & predict** compares algorithms, saves the best model locally and predicts new rows. You can reopen saved models after restarting the server.
+6. **Export** applies your cleaning choices or exports the selected Pearson inputs.
+
+## Training and prediction
+
+Choose a supervised target, review **Clean**, then open **Train & predict**. Select decision tree, random forest, KNN, logistic regression for classification or linear regression for regression. Add numeric sums, differences, products or ratios before fitting. Zero denominators become missing values filled with the training median.
+
+Training uses the Clean settings and its own optional filter, recursive elimination or forest importance selection. Pearson export is separate. Each fold fits preprocessing and selection on its training partition. Tuning compares two configurations per algorithm using the same folds. The winner maximizes binary or macro F2, or minimizes regression RMSE. Scores are validation estimates. The test partition stays separate.
+
+### Local API
+
+See [FastAPI documentation](http://127.0.0.1:8000/docs) for request schemas.
+
+- `POST /train` accepts the configured session ID, revision, algorithms, settings, cleaning choices and optional derived features. Returns trial scores and the saved model ID.
+- `GET /models` lists saved models with their required input fields.
+- `POST /predict` accepts a model ID and 1–1000 rows containing the original predictor fields. Omit the target and computed features. Classification also returns probabilities in the listed class order.
+
+Models and fitted transformations stay under `data/models/`. Keep this single-user server local and load only its own trusted artifacts. Retrain after incompatible dependency changes. A failed MLflow write does not prevent local use.
+
+For optional Groq chat, copy `backend/.env.example` to `backend/.env` if missing and set `GROQ_API_KEY`. Environment variables take priority over `.env`, followed by the legacy `.enc` file. Keep keys out of Git.
 
 ## Setup
 

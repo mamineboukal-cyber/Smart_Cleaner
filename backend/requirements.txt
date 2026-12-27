@@ -9,5 +9,7 @@ python-multipart
 pytest
 httpx
 python-dotenv
+joblib
+threadpoolctl
 mlflow>=3,<4
 xgboost>=3,<4

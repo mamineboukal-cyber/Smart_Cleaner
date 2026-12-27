@@ -88,6 +88,32 @@ def save_pearson(s, result, positive, dropped, orders):
         return None
 
 
+def save_training(info):
+    """Keep local inference available when MLflow is offline."""
+    import logging
+    from contextlib import suppress
+    rid = None
+    try:
+        client, eid = client_for(info["dataset"])
+        if not eid:
+            eid = client.create_experiment("SmartCleaner-" + info["dataset"],
+                                           artifact_location=(ROOT / info["dataset"]).as_uri())
+        rid = client.create_run(eid, run_name="Training " + info["model"]).info.run_id
+        for key in ("model", "target", "task", "folds", "metric", "id"):
+            client.log_param(rid, key, info[key])
+        for step, trial in enumerate(info["trials"]):
+            client.log_metric(rid, "validation_" + info["metric"].replace(" ", "_"), trial["score"], step=step)
+        client.log_dict(rid, dict(info, method="Training", run=rid), "result.json")
+        client.set_terminated(rid)
+        return rid
+    except Exception:
+        logging.exception("Could not track training")
+        if rid:
+            with suppress(Exception):
+                client.set_terminated(rid, status="FAILED")
+        return None
+
+
 def history(s):
     items = {r["id"]:r for r in list(s.history)}
     try:

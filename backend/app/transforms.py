@@ -303,6 +303,7 @@ class ApplyResult:
     scaling_findings: dict[str, Finding] = field(default_factory=dict)
     rows_dropped_train: int = 0
     sources: dict = field(default_factory=dict)
+    pipelines: dict = field(default_factory=dict, repr=False)
     constant_dropped: dict[str, str] = field(default_factory=dict)   # output column -> source column
 
 
@@ -366,5 +367,5 @@ def apply_all(split: SplitResult, types: dict[str, str], choices: dict[str, dict
         applied={c: p.applied() for c, p in pipelines.items()},
         scaling_findings=scaling_findings,
         rows_dropped_train=len(to_drop),
-        sources=sources, constant_dropped=constant,
+        sources=sources, constant_dropped=constant, pipelines=pipelines,
     )

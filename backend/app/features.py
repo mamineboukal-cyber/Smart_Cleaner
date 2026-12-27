@@ -44,10 +44,12 @@ def resolve(s, c, options):
 
 
 def groq_settings():
-    config = dotenv_values(Path(__file__).resolve().parents[1] / ".enc", interpolate=False)
+    root = Path(__file__).resolve().parents[1]
+    config = dotenv_values(root / ".enc", interpolate=False)
+    config.update(dotenv_values(root / ".env", interpolate=False))
     key = os.getenv("GROQ_API_KEY") or config.get("GROQ_API_KEY")
     if not key:
-        raise ValueError("Set GROQ_API_KEY in backend/.enc to enable Groq.")
+        raise ValueError("Set GROQ_API_KEY in backend/.env to enable Groq.")
     return key, os.getenv("GROQ_MODEL") or config.get("GROQ_MODEL") or "openai/gpt-oss-20b"
 
 

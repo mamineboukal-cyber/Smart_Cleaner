@@ -3,6 +3,20 @@ import { renderToStaticMarkup } from "react-dom/server";
 import GroqChat from "./components/GroqChat.jsx";
 import ImportTab from "./tabs/ImportTab.jsx";
 import ScienceTab, { Diagnostics } from "./tabs/ScienceTab.jsx";
+import TrainingTab, { Predictor } from "./tabs/TrainingTab.jsx";
+
+test("training controls adapt to regression, saved predictions need no upload", () => {
+  const config = { task: "regression", classes: [], predictors: ["a", "b"] };
+  const html = renderToStaticMarkup(<TrainingTab state={{config}} />);
+  expect(html).toContain("ui.train.linear");
+  expect(html).toContain("ui.train.derived");
+  expect(html).not.toContain("ui.train.logistic");
+  const model = { id: "saved", inputs: {cost: "number", city: "text"}, score: 1, trials: [] };
+  const predictor = renderToStaticMarkup(<Predictor model={model} />);
+  expect(predictor).toContain('type="number"');
+  expect(predictor).toContain('type="text"');
+  expect(predictor).toContain("ui.train.predict");
+});
 
 test("chat and import render without a dataset or API key", () => {
   const html = renderToStaticMarkup(<><ImportTab /><GroqChat /></>);

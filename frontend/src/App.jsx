@@ -9,6 +9,7 @@ import Logo from "./components/Logo.jsx";
 import GroqChat from "./components/GroqChat.jsx";
 import "./workspace.css";
 import ScienceTab from "./tabs/ScienceTab.jsx";
+import TrainingTab from "./tabs/TrainingTab.jsx";
 import ExportTab from "./tabs/ExportTab.jsx";
 import ImportTab from "./tabs/ImportTab.jsx";
 const EdaTab = lazy(() => import("./tabs/EdaTab.jsx"));
@@ -116,6 +117,7 @@ function Workspace() {
     { id: "preprocessing", label: t("ui.tab.preprocessing"), locked: !configured,
       status: configured ? t("ui.step.findings", { n: state.findings.length }) : "" },
     { id: "science", label: t("ui.tab.science"), locked: !configured, status: t("ui.ml.status") },
+    { id: "training", label: t("ui.train.title"), status: t("ui.train.status") },
     { id: "export", label: t("ui.tab.export"), locked: !configured,
       status: configured ? (state.applied ? t("ui.step.applied") : t("ui.step.not_applied")) : "" },
   ], [t, state, configured]);
@@ -163,6 +165,9 @@ function Workspace() {
               }} />
           </TabPanel>
         )}
+        <TabPanel id="training" active={tab} visited={visited}>
+          <TrainingTab key={state.config?.revision || "saved"} state={state} />
+        </TabPanel>
         {configured && (
           <TabPanel id="export" active={tab} visited={visited}>
             <ExportTab sessionId={state.sessionId} findings={findings} choices={state.choices}

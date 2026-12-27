@@ -119,3 +119,15 @@ select { min-height:42px; max-width:100% }
   .composer textarea { font-size:1rem }
 }
 @media(prefers-reduced-motion:reduce) { .chat-intro button { transition:none } }
+.train-form fieldset { border:0; margin:0; padding:0; min-width:0 }
+.train-form fieldset:not(.model-fields),.saved-models,.train-form { display:grid; grid-template-columns:minmax(0,1fr); gap:16px }
+.train-form legend { font-size:1.1rem }
+.train-form button { justify-self:start }
+.model-fields,.train-form .model-fields { display:grid; gap:12px; grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr)); align-items:end }
+.model-fields label { display:grid; gap:6px; min-width:0 }
+.model-fields input,.model-fields select,.saved-models > select { width:100%; min-width:0; border:1px solid var(--rule-strong); border-radius:8px; padding:10px; color:var(--ink); background:white; font:inherit }
+.model-options { display:flex; flex-wrap:wrap; gap:10px }
+.model-options label { padding:10px; border:1px solid var(--rule); border-radius:10px; cursor:pointer }
+.model-options label:has(:checked),.prediction { background:var(--accent-soft); color:var(--accent-hover) }
+.prediction { padding:16px; border-radius:12px }
+.formula { margin-block:12px; padding-block:12px; border-top:1px solid var(--rule) }

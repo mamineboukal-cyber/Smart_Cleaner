@@ -11,7 +11,7 @@ from copy import copy
 from typing import Literal
 from pydantic import Field
 from fastapi.responses import JSONResponse
-from app import features, experiments, tracking, pearson
+from app import features, experiments, tracking, pearson, training
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
@@ -92,6 +92,7 @@ def _dataset_summary(s: store.Session) -> dict:
     sp = s.split
     return {
         "task": sp.task,
+        "predictors": [c for c in sp.train if c != s.target and pd.api.types.is_numeric_dtype(sp.train[c])],
         "classes": sorted(sp.train[s.target].astype(str).unique().tolist()) if sp.task == "classification" else [],
         "stratified": sp.stratified,
         "n_train": len(sp.train),
@@ -263,6 +264,30 @@ def pearson_search(req: PearsonRequest):
                             features=result["best"][result["winner"]]["features"], orders=orders)
     s.events.append(result["log"])
     return result
+
+
+class TrainingRequest(RunRequest):
+    revision: str = Field(min_length=1)
+    models: list[Literal["linear", "logistic", "tree", "forest", "knn"]] = Field(min_length=1, max_length=4)
+    tune: bool = True
+    intercept: bool = True
+    regularization: float = Field(1.0, gt=0, le=10000)
+    derived: list[training.Derived] = Field(default_factory=list, max_length=12)
+
+
+@app.post("/train")
+def train(req: TrainingRequest):
+    return training.train(_configured(req.session_id, req.revision), req)
+
+
+@app.get("/models")
+def models():
+    return training.list_models()
+
+
+@app.post("/predict")
+def predict(req: training.Predict):
+    return training.predict(req)
 
 
 @app.post("/compare")
